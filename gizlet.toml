@@ -1,0 +1,36 @@
+id = "io.gizlet.idy.red-tide"
+version = "1.0.0"
+hosted = "gizlet.io/idy/red-tide"
+name = "Red Tide"
+kind = "app"
+category = "game"
+platform = "native"
+subcategories = ["shooter", "action", "arcade"]
+runtime = 1
+license = "Proprietary"
+web_play = true
+description = "The train under your feet is the first boss. Race across eight 3D worlds, slip through waves of energy and tear apart a mechanical swarm in this first-person arcade adventure."
+color = "#D53924"
+icon = "store/icon.png"
+cover = "store/cover.png"
+screenshots = ["store/train.png", "store/city.png", "store/foundry.png", "store/sky.png", "store/pilot.png"]
+
+[names]
+zh-CN = "赤潮突击队"
+
+[descriptions]
+zh-CN = "你脚下的列车，就是第一关的首领。穿过八个 3D 战场，在飞驰的车厢间纵身一跃，接住散射强化，迎战整群机械飞虫。在第一人称视角下跳过低波、蹲过高波，把连击带到决战。"
+
+[about]
+en = "store/about.en.md"
+zh-CN = "store/about.zh-CN.md"
+
+[[packages]]
+target = "aarch64-unknown-linux-gnu"
+tier = "lite"
+entry = "bin/red-tide"
+
+[[packages]]
+target = "wasm32-unknown-emscripten"
+tier = "full"
+entry = "index.html"
