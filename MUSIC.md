@@ -1,6 +1,6 @@
 # Red Tide soundtrack
 
-Red Tide has 11 original music loops, 18 effects and a stage fanfare. The score, oscillators, noise, drums and effects are generated from the source in `tools/music*.py`. No recordings, instrument libraries or external samples are required. The game ships the rendered Ogg Vorbis files in `assets/audio` and needs no Python runtime.
+Red Tide has 11 original music loops, 22 effects and a stage fanfare. The score, oscillators, noise, drums and effects are generated from the source in `tools/music*.py`. No recordings, instrument libraries or external samples are required. The game ships the rendered Ogg Vorbis files in `assets/audio` and needs no Python runtime.
 
 ## Cue sheet
 
@@ -9,16 +9,29 @@ Red Tide has 11 original music loops, 18 effects and a stage fanfare. The score,
 | 0 | Title and map | Boarding Light | 136 | 0:56 | A clipped pulse lead plays the hero riff twice over different answering chords. |
 | 1 | Runaway Train | Third Rail | 164 | 1:10 | The riff returns a whole step higher over galloping bass, rail strikes and descending toms. |
 | 2 | Sunken City | Neon Below | 132 | 1:27 | Descending bell ripples leave room for the syncopated lead. |
-| 3 | Sky Elevator | Service Rings | 152 | 1:16 | The arpeggio climbs in overlapping groups of four over a steady kick. |
-| 4 | Dust Mine | Red Sand | 148 | 1:18 | Three uneven accents and a flattened second lead the melody into the turn. |
+| 3 | Orbital Lift | Service Rings | 152 | 1:16 | The arpeggio climbs in overlapping groups of four over a steady kick. |
+| 4 | Frost Quarry | Red Sand | 148 | 1:18 | Three ice strikes follow the uneven guitar accents as wind whistles above the rails. |
 | 5 | Gravity Lab | Other Side Up | 158 | 1:13 | The keyboard figure reverses direction at the middle of each beat pair. |
-| 6 | The Foundry | Drop Forge | 140 | 1:22 | Half-time snare, double kicks and short muted chords set the press rhythm. |
+| 6 | Foundry | Drop Forge | 140 | 1:22 | Half-time snare, double kicks and short muted chords set the press rhythm. |
 | 7 | Cloud Fleet | High Wake | 168 | 1:09 | The chorus opens the track, with fast kicks under long upper-register notes. |
-| 8 | Planet Mind | Second Pulse | 150 | 1:17 | Paired heartbeats give way to a high refrain in D minor. |
+| 8 | Planet Mind | Second Pulse | 150 | 1:17 | A breath and two short croaks answer paired heartbeats before the high refrain in D minor. |
 | 9 | All bosses | Redline | 178 | 1:05 | A chromatic riff alternates with a high harmonized refrain. |
 | 10 | Victory | Clear Horizon | 144 | 0:27 | The lead lands in F major and repeats in harmony. |
 
 File stems in order are `title`, `train`, `city`, `elevator`, `mine`, `lab`, `foundry`, `fleet`, `mind`, `boss` and `victory`. Effect stems match the lowercase names of the `Cue` variants.
+
+## Version 1.2
+
+The mine and planet arrangements keep their melodies, keys, tempos and loop lengths. The added parts are rendered into `mine.ogg` and `mind.ogg`. Run `python -B tools/music.py mine mind fx` to rebuild both loops and the effects.
+
+| Cue | Sound | Length | Gain | Minimum interval | Pitch rotation | Music duck |
+| --- | --- | ---: | ---: | ---: | --- | ---: |
+| `Crash` | The panel cracks twice, bends with a metallic clang and falls into a low rolling thud. | 552 ms | 0.48 | 90 ms | 1.0, 0.885, 1.09 | None |
+| `Splash` | A hollow impact sends up a spray followed by a scatter of rising bubbles. | 494 ms | 0.48 | 220 ms | 1.0, 0.92 | None |
+| `Pulse` | Two clipped beeps drop a fourth and a bright octave reply confirms the objective. | 546 ms | 0.46 | 240 ms | 1.0 | 360 ms |
+| `Rescue` | A turbine builds and falls away between two navigation calls. A harmonized chip lead answers the second call. | 3.2 s | 0.55 | 3.2 s | 1.0 | 1.85 s |
+
+For a recording, keep the `Win` cue on `Clear`. On the final stage only, start `Rescue` on the same frame as `TRACK:victory`, about 41 frames after `Clear` at 60 fps. Keep that downbeat fixed. The second navigation call lands on the B♭ chord one bar into *Clear Horizon*. Leave at least 192 frames after the cut for the full sound. The victory music returns to gain 0.61 during the final 250 ms of the duck. Stop the fly-over if the player leaves the victory track early.
 
 ## Version 1.1
 
@@ -69,6 +82,6 @@ Call `stage_start()` once before the first `update` for a level. It replaces the
 
 For an offline mix, play the fanfare at gain 0.56. At the original pitch it lasts 23,415 frames at 32 kHz, about 44 frames of 60 fps video. Start the train at gain 0.50 immediately after it. For other openings, `STAGE_TRANSPOSE` gives the pitch shift in semitones for track IDs 1 through 9. Playback speed is `2 ** (semitones / 12)`, so divide the duration by that factor. The effect gains, spacing, pitch rotations and music ducking times are in [src/audio.rs](src/audio.rs).
 
-The assets use 32 kHz mono for handheld speakers and a small web preload. Music totals 12 minutes 40 seconds and the complete audio set occupies about 6.1 MiB. One stream runs during normal play. During a short crossfade a second stream runs until the previous track reaches silence. The short effects are decoded once, with up to three voices for overlapping events. At 48 kHz stereo their decoded sample buffers, including the fanfare, use about 4.9 MiB.
+The assets use 32 kHz mono for handheld speakers and a small web preload. Music totals 12 minutes 40 seconds and the complete audio set occupies about 6.2 MiB. One stream runs during normal play. During a short crossfade a second stream runs until the previous track reaches silence. Each effect has one decoded sample buffer shared by up to three raylib voices. At 48 kHz stereo the buffers, including the fanfare, use about 5.3 MiB.
 
-Pausing holds the music position, clears current effects and allows menu selection and confirmation. Disabling sound suppresses all cues. Pickups, revivals, warnings, damage and result stingers briefly lower the music. Rapid events reduce the level of subsequent effects, with priority for cues that lower the music. A missing device leaves play silent. A missing asset silences only that track or effect.
+Pausing holds the music position, clears current effects and allows menu selection and confirmation. Disabling sound suppresses all cues. Pickups, revivals, warnings, damage, objectives and result stingers briefly lower the music. Rapid events reduce the level of subsequent effects, with priority for cues that lower the music. A missing device leaves play silent. A missing asset silences only that track or effect.

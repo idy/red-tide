@@ -89,6 +89,25 @@ def voice(kind, note, duration, slide=0):
                     for ratio in (0.995, 1.003, 2.002))
         return tone(cloud, 2100) * shape(time, 0.105, tail)
 
+    if kind == "frost":
+        angle = TAU * hertz * time
+        glass = np.sin(angle) + 0.72 * np.sin(1.005 * angle) + 0.45 * np.sin(2.68 * angle)
+        crackle = grain(time, 2800, 8400, note) * np.exp(-time * 53)
+        return (glass * np.exp(-time * 6) + crackle) * shape(time, 0.001, tail)
+
+    if kind == "wind":
+        gust = np.sin(np.pi * time / time[-1]) ** 2
+        angle = phase(hertz * (0.85 + 0.16 * gust + 0.012 * np.sin(TAU * time * 4)))
+        whistle = np.sin(angle) + 0.4 * np.sin(angle * 1.51)
+        return (whistle * 0.78 + grain(time, 600, 4900, note) * 0.65) * gust
+
+    if kind == "hatch":
+        breath = np.sin(np.pi * time / time[-1]) ** 2
+        angle = phase(hertz * (0.72 + 0.37 * breath + 0.08 * np.sin(TAU * 15 * time)))
+        throat = np.sin(2 * angle + 3.1 * breath * np.sin(angle * 1.51))
+        rasp = grain(time, 220, 1350, note) * (0.5 + 0.5 * np.sin(angle))
+        return np.tanh(throat + rasp) * breath
+
     if kind in ("bell", "pick"):
         angle = TAU * hertz * time
         rate = 6.4 if kind == "bell" else 17

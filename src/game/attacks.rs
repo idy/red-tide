@@ -220,7 +220,7 @@ impl Game {
             flash: previous.map_or(0.0, |boss| boss.flash),
             rise,
             twin,
-            exposed: self.phase == Phase::Boss && rise >= 0.7,
+            exposed: self.phase == Phase::Boss && rise >= 0.7 && !self.shielded(),
         });
     }
 

@@ -37,6 +37,91 @@ def sparkle(notes, spacing):
                      for index, note in enumerate(notes)])
 
 
+def crash():
+    time = seconds(0.52)
+    bend = phase(1 - 0.32 * (1 - np.exp(-time * 9)))
+    plate = sum(np.sin(bend * pitch) * np.exp(-time * decay)
+                for pitch, decay in ((272, 9), (469, 7), (817, 8), (1281, 12), (1859, 16)))
+    buckle = np.tanh(plate * 0.58) * shape(time)
+    rumble = grain(time, 62, 235, 707) * (0.72 + 0.28 * np.cos(TAU * 17 * time))
+    return combine(
+        (0, 0.73, dust(0.058, 1350, 9200, 65, 702)),
+        (0.008, 0.55, dust(0.082, 390, 4700, 49, 703)),
+        (0.024, 1.16, buckle),
+        (0.026, 0.79, dust(0.12, 430, 4900, 23, 704)),
+        (0.028, 1.03, sweep(0.21, 226, 62, 13, 6)),
+        (0.032, 0.67, rumble * shape(time, 0.047, 0.19) * np.exp(-time * 4)),
+        (0.103, 0.76, drum("rail")),
+        (0.143, 0.33, dust(0.22, 340, 2300, 16, 705)),
+        (0.187, 0.51, drum("tom3")))
+
+
+def splash():
+    layers = [
+        (0, 1.18, sweep(0.16, 437, 77, 17, 7, (1, 0.16))),
+        (0, 0.59, dust(0.19, 290, 1150, 17, 810)),
+        (0.008, 0.65, dust(0.24, 690, 3400, 10, 811, 0.031)),
+        (0.029, 0.43, dust(0.33, 2900, 9700, 7, 812, 0.069)),
+        (0.094, 0.39, dust(0.39, 250, 1700, 6, 813, 0.081)),
+    ]
+    drops = np.random.default_rng(814)
+    for offset in sorted(drops.uniform(0.041, 0.46, 44)):
+        pitch = drops.uniform(360, 1380) * (1 + offset * 2)
+        length = 0.072 * (510 / pitch) ** 0.5
+        bubble = sweep(length, pitch, pitch * 1.68, 2.3 / length, 1.3, (1, 0.07))
+        layers.append((offset, drops.uniform(0.21, 0.52) * (1 - offset), bubble))
+    return combine(*layers)
+
+
+def beacon(note, length):
+    return combine(
+        (0, 0.92, voice("bell", note, length)),
+        (0.004, 0.77, voice("pulse", note, length)),
+        (0.022, 0.36, voice("chip", note - 12, length)))
+
+
+def objective_pulse():
+    return combine(
+        (0, 0.82, beacon(81, 0.031)),
+        (0.074, 0.71, beacon(76, 0.029)),
+        (0.156, 0.87, beacon(88, 0.125)),
+        (0.156, 0.62, voice("bell", 81, 0.28)),
+        (0.156, 0.61, sweep(0.15, 245, 110, 17)),
+        (0.293, 0.28, beacon(88, 0.063)))
+
+
+def rescue():
+    victory = next(song for song in SONGS if song.name == "victory")
+    step = 15 / victory.bpm
+    time = seconds(3.2)
+    throttle = np.interp(time, [0, 0.38, 0.94, 1.34, 1.64, 2.24, 3.2],
+                         [0, 0.32, 0.56, 1, 0.78, 0.28, 0])
+    approach = np.tanh((1.38 - time) * 5)
+    turbine = phase((58 + 45 * throttle) * (1 + 0.27 * approach))
+    engine = stack(turbine, (1, 0.55, 0.27, 0.31, 0.12, 0.24))
+    whine = np.sin(8.04 * turbine + np.sin(2.01 * turbine) * 0.73)
+    exhaust = grain(time, 65, 460, 901) + 0.38 * grain(time, 380, 1950, 902)
+    rush = grain(time, 900, 6700, 903) * throttle ** 3
+    flutter = 0.82 + 0.18 * np.cos(turbine / 6)
+    flyby = np.tanh(engine * 0.77 + exhaust * 0.85) * flutter + whine * 0.19
+    layers = [
+        (0, 1.0, flyby * throttle + rush * 0.29),
+        (0, 0.62, drum("kick")),
+        (0.012, 0.36, dust(0.23, 210, 5400, 17, 904)),
+    ]
+    for beat, note, length in ((0, 84, 0.44), (1, 79, 0.35), (3, 84, 0.9),
+                               (16, 89, 0.44), (17, 84, 0.35), (19, 89, 1.5)):
+        ping = beacon(note, step * length)
+        layers.extend([(beat * step, 0.61, ping), ((beat + 2) * step, 0.14, ping)])
+    for beat, note, lower, length in ((19, 74, 70, 2.4), (22, 77, 74, 1.6), (24, 82, 77, 4.4)):
+        layers.extend([
+            (beat * step, 0.67, voice("chip", note, length * step)),
+            (beat * step, 0.52, voice("pulse", lower, length * step)),
+            (beat * step, 0.37, voice("bell", note + 12, length * step)),
+        ])
+    return combine(*layers)
+
+
 def stage_start():
     train = next(song for song in SONGS if song.name == "train")
     step = 15 / train.bpm
@@ -69,6 +154,10 @@ def stage_start():
 
 def effects():
     sounds = {
+        "crash": crash(),
+        "splash": splash(),
+        "pulse": objective_pulse(),
+        "rescue": rescue(),
         "select": combine(
             (0, 0.3, dust(0.019, 1100, 4500, 90, 8)),
             (0, 0.8, sweep(0.062, 640, 880, 32)),

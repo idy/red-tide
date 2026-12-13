@@ -1,6 +1,6 @@
 use crate::{
     client::{Client, Page},
-    game::{Phase, Power},
+    game::{bloom, bridge, locks, Game, Phase, Power},
     scene::{pt, rect, tint, FIRE, GOLD, ICE, NAVY, PAPER},
 };
 use glam::{vec2, Vec2};
@@ -11,7 +11,7 @@ const STAGES: [(&str, &str); 8] = [
     ("失控列车", "RUNAWAY TRAIN"),
     ("沉没都市", "SUNKEN CITY"),
     ("太空电梯", "ORBITAL LIFT"),
-    ("沙暴矿场", "DUST MINE"),
+    ("霜岭矿场", "FROST QUARRY"),
     ("重力实验室", "GRAVITY LAB"),
     ("熔岩铸造厂", "FOUNDRY"),
     ("云端舰队", "CLOUD FLEET"),
@@ -29,36 +29,36 @@ const BOSSES: [(&str, &str); 8] = [
 ];
 const BRIEF: [(&str, &str); 8] = [
     (
-        "瞄准空中货舱，接住掉落的强化！",
-        "Pop the carrier. Catch the power-up!",
+        "桥面要断了！冲过栈桥，或走水下通道。",
+        "Rush the breaking span or take the river.",
     ),
     (
-        "水位在涨，沿着招牌向上跳！",
-        "Climb the signs before the water rises.",
+        "闯入泵站，击破供电节点排水。",
+        "Break relay banks to drain the station.",
     ),
     (
-        "站稳升降台，从两束警戒光中间穿过。",
-        "Ride the lifts. Slip between red lines.",
+        "从落石间向上跳，抢占高处。",
+        "Climb the shaft and dodge falling rocks.",
     ),
     (
-        "换乘矿车前，先向目标一侧靠拢。",
-        "Move to the side before changing carts.",
+        "冰原车队逼近，别被挤出轨道！",
+        "Make room for the ice convoy.",
     ),
     (
-        "踩亮金色圆环，展开下一段跑道。",
-        "Step on the gold pad to unfold the path.",
+        "切换重力，找到另一侧的开关。",
+        "Shift gravity to expose both switches.",
     ),
     (
-        "抓住铸模升起的瞬间，跳离熔岩。",
-        "Ride the presses clear of the lava.",
+        "先看喷口，跳过低焰、蹲过高焰。",
+        "Read the vents. Jump low, duck high.",
     ),
     (
-        "顺风滑翔，落在青色圈里补充散射。",
-        "Ride the wind. Land in rings for spread.",
+        "借风换舰，避开下压的机械臂。",
+        "Ride the wind past the moving presses.",
     ),
     (
-        "留心脚下，平台会随心跳收缩。",
-        "Watch the decks shrink with each pulse.",
+        "击破孵化囊，切断星球的再生。",
+        "Rupture the sacs before they hatch.",
     ),
 ];
 const RED: u32 = 0xff5733;
@@ -90,7 +90,7 @@ impl Ui {
         let bytes = CString::new(path.to_string_lossy().as_bytes()).unwrap();
         let mut codes: Vec<_> = (32..=126).collect();
         codes.extend(
-            include_str!("ui.rs")
+            include_str!("../assets/fonts/glyphs.txt")
                 .chars()
                 .filter(|value| !value.is_ascii())
                 .map(|value| value as i32),
@@ -390,7 +390,7 @@ impl Ui {
             } else {
                 self.tr("先完成前一关", "CLEAR THE PREVIOUS STAGE")
             },
-            self.tr("X  首领演示    B  返回", "X  BOSS DEMO    B  BACK"),
+            self.tr("Y 路线演示   X 首领   B 返回", "Y TOUR   X BOSS   B BACK"),
         );
     }
 
@@ -620,12 +620,42 @@ impl Ui {
             Page::Controls => self.manual(),
             Page::Pause => self.pause(client),
             Page::Result => self.result(client),
+            Page::Demo | Page::Play if client.game.leaving() => {
+                let age = client.game.phase_time;
+                self.panel(0., 0., self.width, 39., NAVY, 255);
+                self.panel(0., self.height - 52., self.width, 52., NAVY, 255);
+                self.left("08   /   RED TIDE", 18., 9., 18., 240., GOLD);
+                self.right(
+                    if client.page == Page::Demo {
+                        self.tr("B   返回", "B   BACK")
+                    } else {
+                        self.tr("A   跳过", "A   SKIP")
+                    },
+                    self.width - 18.,
+                    9.,
+                    18.,
+                    180.,
+                    PAPER,
+                );
+                let line = if age < 3.6 {
+                    self.tr(
+                        "岚，收到信号了。抓紧，准备升空！",
+                        "Signal locked, Lan. Hold on for liftoff!",
+                    )
+                } else {
+                    self.tr(
+                        "已脱离引力范围。我们回家。",
+                        "Clear of the gravity well. Let's go home.",
+                    )
+                };
+                self.center(line, self.height - 38., 21., self.width - 34., PAPER);
+            }
             Page::Play => self.hud(client),
             Page::Demo => {
                 self.hud(client);
                 self.slant(vec2(self.width * 0.5 - 96., 11.), 185., 33., 9., GOLD, 254);
                 self.center(
-                    self.tr("首领演示   B 返回", "DEMO    B  BACK"),
+                    self.tr("关卡演示   B 返回", "DEMO    B  BACK"),
                     17.,
                     18.,
                     160.,
@@ -712,6 +742,77 @@ impl Ui {
             );
         }
     }
+    fn objective(&self, game: &Game) {
+        if game.phase != Phase::Run {
+            return;
+        }
+        let count = |kind| game.drones.iter().filter(|unit| unit.kind == kind).count();
+        let (name, value, unit) = match game.stage {
+            0 if game.bridge.swimming => (
+                self.tr("水道", "RIVER"),
+                game.player.pos.distance(game.goal).round() as usize,
+                "m",
+            ),
+            0 if game.bridge.elapsed.is_some() => {
+                let Some(span) = bridge::span(game.deck) else {
+                    return;
+                };
+                let elapsed = game.bridge.elapsed.unwrap_or(0.);
+                let remaining = (0..bridge::PANELS)
+                    .filter(|panel| span.breaks(*panel) > elapsed)
+                    .count();
+                (self.tr("剩余桥面", "SPANS"), remaining, "")
+            }
+            1 if locks::chamber(game.deck) && game.locked => {
+                (self.tr("电闸", "RELAYS"), count(locks::RELAY), "")
+            }
+            2 => (
+                self.tr("高度", "HEIGHT"),
+                game.player.pos.y.round() as usize,
+                "m",
+            ),
+            3 if game.convoy.ploughs.iter().any(Option::is_some) => (
+                self.tr("雪铲", "PLOUGHS"),
+                game.convoy
+                    .ploughs
+                    .iter()
+                    .flatten()
+                    .filter(|blade| !blade.passed)
+                    .count(),
+                "",
+            ),
+            4 if locks::chamber(game.deck) && game.locked => (
+                self.tr("开关", "LOCKS"),
+                game.locks.health.iter().filter(|hp| **hp > 0).count(),
+                "",
+            ),
+            5 if !game.climb.jets.is_empty() => (
+                self.tr("前方火幕", "VENTS"),
+                game.climb
+                    .jets
+                    .iter()
+                    .filter(|jet| jet.pos.z < game.player.pos.z)
+                    .count(),
+                "",
+            ),
+            6 if !game.locked => (
+                self.tr("顺风", "TAILWIND"),
+                (-game.wind.z).round() as usize,
+                "m/s",
+            ),
+            7 if game.locked => (self.tr("虫巢", "NESTS"), count(bloom::BULB), ""),
+            _ => return,
+        };
+        let ready = value == 0 && !matches!(game.stage, 0 | 2 | 6);
+        self.slant(vec2(self.width * 0.5 - 89., 12.), 170., 32., 8., NAVY, 228);
+        self.center(
+            &format!("{name}   {value:02}{unit}"),
+            17.,
+            19.,
+            151.,
+            if ready { ICE } else { GOLD },
+        );
+    }
     fn hud(&self, client: &Client) {
         let game = &client.game;
         let pilot = &game.player;
@@ -719,6 +820,9 @@ impl Ui {
         let width = self.width;
         let height = self.height;
         let middle = vec2(width, height) * 0.5;
+        if client.page == Page::Play {
+            self.objective(game);
+        }
         if motion.hurt > 0. {
             let alpha = (motion.hurt * 420.) as u8;
             for sign in [0., 1.] {
@@ -809,14 +913,26 @@ impl Ui {
                     165.,
                     PAPER,
                 );
-                self.right("BOSS", 234., bottom + 4., 17., 57., RED);
+                let shield = game.shielded();
+                self.right(
+                    if shield {
+                        self.tr("护盾", "GUARD")
+                    } else {
+                        "BOSS"
+                    },
+                    234.,
+                    bottom + 4.,
+                    17.,
+                    57.,
+                    if shield { ICE } else { RED },
+                );
                 self.panel(14., bottom + 28., 218., 8., 0x343f55, 255);
                 self.panel(
                     14.,
                     bottom + 28.,
                     218. * (boss.hp as f32 / boss.max_hp as f32).clamp(0., 1.),
                     8.,
-                    FIRE,
+                    if shield { ICE } else { FIRE },
                     255,
                 );
             } else {
@@ -889,6 +1005,8 @@ impl Ui {
                 self.tr("横移避开红线", "STRAFE OUT")
             };
             self.center_badge(prompt, GOLD);
+        } else if let Some(hint) = game.hint() {
+            self.center_badge(self.pair(hint), if game.shielded() { GOLD } else { ICE });
         } else if motion.restored > 0. {
             self.center_badge(self.tr("复活   ·   短暂无敌", "BACK IN  /  SHIELD"), ICE);
         } else if motion.checkpoint > 0. {
@@ -942,8 +1060,8 @@ impl Ui {
             self.left(
                 if game.stage == 0 && pilot.spread > 0. {
                     self.tr(
-                        "火力全开！冲到车顶边缘再起跳。",
-                        "Full power! Jump at the roof edge.",
+                        "保持速度，断桥就在前面！",
+                        "Keep moving! The bridge is going!",
                     )
                 } else {
                     self.pair(BRIEF[game.stage])
@@ -955,7 +1073,7 @@ impl Ui {
                 PAPER,
             );
         }
-        let delta = if let Some(boss) = game.boss {
+        let delta = if let Some(boss) = game.boss.filter(|boss| boss.exposed) {
             boss.pos - pilot.pos
         } else if game.locked && !game.drones.is_empty() {
             game.drones[0].pos - pilot.pos

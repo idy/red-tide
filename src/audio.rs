@@ -38,6 +38,10 @@ pub enum Cue {
     Rapid,
     Laser,
     Spread,
+    Crash,
+    Splash,
+    Pulse,
+    Rescue,
 }
 
 static DEVICE_IN_USE: AtomicBool = AtomicBool::new(false);
@@ -121,21 +125,27 @@ impl Effect {
     fn load(path: &CStr, gain: f32, spacing: f32, pitches: &[f32]) -> Self {
         let mut voices = Vec::with_capacity(pitches.len());
         unsafe {
-            let wave = rl::LoadWave(path.as_ptr());
-            if rl::IsWaveValid(wave) {
-                for &pitch in pitches {
-                    let sound = rl::LoadSoundFromWave(wave);
-                    if rl::IsSoundValid(sound) {
-                        if pitch != 1.0 {
-                            rl::SetSoundPitch(sound, pitch);
-                        }
-                        voices.push(sound);
-                    } else {
-                        rl::UnloadSound(sound);
+            for &pitch in pitches {
+                let sound = if let Some(&source) = voices.first() {
+                    let alias = rl::LoadSoundAlias(source);
+                    if !rl::IsSoundValid(alias) {
+                        rl::UnloadSoundAlias(alias);
+                        break;
                     }
+                    alias
+                } else {
+                    let source = rl::LoadSound(path.as_ptr());
+                    if !rl::IsSoundValid(source) {
+                        rl::UnloadSound(source);
+                        return Self::default();
+                    }
+                    source
+                };
+                if pitch != 1.0 {
+                    rl::SetSoundPitch(sound, pitch);
                 }
+                voices.push(sound);
             }
-            rl::UnloadWave(wave);
         }
         Self {
             voices,
@@ -176,8 +186,11 @@ impl Effect {
 
 impl Drop for Effect {
     fn drop(&mut self) {
-        for &sound in &self.voices {
-            unsafe { rl::UnloadSound(sound) }
+        if let Some((&source, aliases)) = self.voices.split_first() {
+            for &alias in aliases {
+                unsafe { rl::UnloadSoundAlias(alias) }
+            }
+            unsafe { rl::UnloadSound(source) }
         }
     }
 }
@@ -225,6 +238,10 @@ impl Audio {
                 Effect::load(c"assets/audio/rapid.ogg", 0.28, 0.04, &[1.0, 1.062, 0.965]),
                 Effect::load(c"assets/audio/laser.ogg", 0.33, 0.065, &[1.0, 1.035]),
                 Effect::load(c"assets/audio/spread.ogg", 0.36, 0.065, &[1.0, 0.96, 1.04]),
+                Effect::load(c"assets/audio/crash.ogg", 0.48, 0.09, &[1.0, 0.885, 1.09]),
+                Effect::load(c"assets/audio/splash.ogg", 0.48, 0.22, &[1.0, 0.92]),
+                Effect::load(c"assets/audio/pulse.ogg", 0.46, 0.24, &[1.0]),
+                Effect::load(c"assets/audio/rescue.ogg", 0.55, 3.2, &[1.0]),
             ]
         } else {
             Vec::new()
@@ -283,6 +300,10 @@ impl Audio {
         }
         if self.track != Some(track) || entering {
             self.fanfare.stop();
+            if self.track == Some(10) {
+                self.effects[Cue::Rescue as usize].stop();
+                self.duck = 0.0;
+            }
             self.track = Some(track);
             self.outgoing = self
                 .current
@@ -332,9 +353,11 @@ impl Audio {
         let duration: f32 = match cue {
             Cue::Warning | Cue::Hurt => 0.42,
             Cue::Pickup => 0.29,
+            Cue::Pulse => 0.36,
             Cue::Revive => 0.58,
             Cue::Rise => 0.85,
             Cue::Win | Cue::Lost => 1.15,
+            Cue::Rescue => 1.85,
             _ => 0.0,
         };
         let floor = if duration > 0.0 { 0.79 } else { 0.54 };

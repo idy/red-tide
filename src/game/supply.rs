@@ -44,7 +44,8 @@ impl Game {
         Vec3::new(
             self.player.pos.x + flank * sweep,
             floor.center.y + altitude,
-            (floor.front() - 0.9 - (entry + exit) * 2.3).min(self.player.pos.z - 5.5),
+            (floor.front() - 0.9 - (entry + exit) * 2.3)
+                .clamp(self.player.pos.z - 11.5, self.player.pos.z - 5.5),
         )
     }
 

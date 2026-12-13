@@ -1,4 +1,18 @@
+use episodes::episode;
+pub use episodes::Episode;
 use glam::Vec3;
+#[path = "game/bloom.rs"]
+pub mod bloom;
+#[path = "game/bridge.rs"]
+pub mod bridge;
+#[path = "game/climb.rs"]
+pub mod climb;
+#[path = "game/convoy.rs"]
+pub mod convoy;
+#[path = "game/episodes.rs"]
+mod episodes;
+#[path = "game/locks.rs"]
+pub mod locks;
 
 #[path = "game/attacks.rs"]
 mod attacks;
@@ -15,6 +29,7 @@ mod supply;
 mod tests;
 
 pub const DT: f32 = 1.0 / 60.0;
+pub const EXTRACTION: f32 = 6.8;
 pub const CHECKPOINTS: usize = 5;
 pub const DRONE_RADIUS: f32 = 0.68;
 pub const CORE_RADIUS: f32 = 2.5;
@@ -47,6 +62,9 @@ pub enum Phase {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EventKind {
+    Crash,
+    Splash,
+    Pulse,
     Shot,
     Hit,
     Kill,
@@ -206,6 +224,11 @@ pub struct Tracer {
 
 #[derive(Debug)]
 pub struct Game {
+    pub bridge: bridge::State,
+    pub locks: locks::State,
+    pub climb: climb::State,
+    pub convoy: convoy::State,
+    pub bloom: bloom::State,
     pub stage: usize,
     pub checkpoint: usize,
     pub phase: Phase,
@@ -258,6 +281,19 @@ pub struct Game {
 }
 
 impl Game {
+    pub fn leaving(&self) -> bool {
+        self.stage == 7 && self.phase == Phase::Clear && self.phase_time > 0.68
+    }
+
+    pub fn result_ready(&self) -> bool {
+        let duration = if self.stage == 7 && self.phase == Phase::Clear {
+            EXTRACTION
+        } else {
+            0.68
+        };
+        matches!(self.phase, Phase::Dead | Phase::Clear) && self.phase_time > duration
+    }
+
     pub fn new(stage: usize, checkpoint: usize) -> Self {
         let stage = stage.min(7);
         let checkpoint = checkpoint.min(CHECKPOINTS - 1);
@@ -265,6 +301,11 @@ impl Game {
         let route = route::build(stage);
         let pos = route[deck].center + Vec3::Z * 3.0;
         let mut game = Self {
+            bridge: Default::default(),
+            locks: Default::default(),
+            climb: Default::default(),
+            convoy: Default::default(),
+            bloom: Default::default(),
             stage,
             checkpoint,
             phase: Phase::Run,
@@ -321,22 +362,19 @@ impl Game {
     }
 
     pub fn preview(stage: usize, boss: bool) -> Self {
-        let mut game = Self::new(stage, if boss { CHECKPOINTS - 1 } else { 1 });
+        let mut game = Self::new(stage, if boss { CHECKPOINTS - 1 } else { 0 });
         if boss {
             game.phase = Phase::Boss;
             game.update_boss();
             game.next_attack = 0.3;
+            for _ in 0..85 {
+                game.step(Input::default());
+            }
         } else {
-            game.spawn_squad();
-            game.next_squad = 3.9;
-            game.next_attack = 1.55;
-        }
-        let frames = if boss { 85 } else { 148 };
-        for tick in 0..frames {
-            game.step(Input {
-                fire: !boss && tick == frames - 4,
-                ..Input::default()
-            });
+            let moment = [580, 22, 94, 24, 148, 57, 52, 40][game.stage];
+            for _ in 0..moment {
+                game.step(game.autopilot());
+            }
         }
         game.events.clear();
         game
@@ -369,19 +407,31 @@ impl Game {
         if self.combo_time <= 0.0 {
             self.combo = 0;
         }
+        let was_locked = self.locked;
+        let starting_deck = self.deck;
         self.encounter += DT;
         self.update_decks();
+        if self.phase != Phase::Dead {
+            episode!(self, step);
+        }
         if self.phase == Phase::Dead {
             return;
         }
         self.update_supply();
         self.look(input);
-        self.move_player(input);
+        if !episode!(self, movement, input) {
+            self.move_player(input);
+        }
         if self.phase == Phase::Dead {
             return;
         }
         self.collect();
-        self.direct();
+        if !episode!(self, direct) {
+            self.direct();
+        }
+        if was_locked && !self.locked && self.deck == starting_deck && self.phase == Phase::Run {
+            self.emit(EventKind::Pulse, self.goal);
+        }
         self.update_drones();
         self.shoot(input.fire);
         if self.phase == Phase::Run && self.drones.is_empty() {
@@ -426,6 +476,7 @@ impl Game {
             invulnerable: 2.0,
             ..Player::new(self.floor().center)
         };
+        episode!(self, revive);
     }
 
     pub fn restore_score(&mut self, score: u32, kills: u32) {
@@ -436,7 +487,10 @@ impl Game {
     }
 
     pub fn autopilot(&self) -> Input {
-        self.pilot_input()
+        if matches!(self.phase, Phase::Dead | Phase::Clear) {
+            return Input::default();
+        }
+        episode!(self, pilot).unwrap_or_else(|| self.pilot_input())
     }
 
     fn emit(&mut self, kind: EventKind, pos: Vec3) {

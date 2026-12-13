@@ -213,7 +213,7 @@ impl Game {
         }
     }
 
-    fn spawn_drone(&mut self, local: Vec3, kind: usize, slot: usize) {
+    pub(super) fn spawn_drone(&mut self, local: Vec3, kind: usize, slot: usize) {
         let home = self.floor().center + local;
         let seed = (self.deck * 7 + slot * 11 + self.squad * 3) as f32;
         let pos = home + Vec3::new(local.x.signum() * 4.5, 1.4, -3.0);
@@ -234,6 +234,9 @@ impl Game {
         let forward = self.player.forward();
         for drone in &mut self.drones {
             drone.age += DT;
+            if drone.kind >= 5 {
+                continue;
+            }
             if drone.kind == 4 {
                 drone.pos = floor.center + drone.home;
                 continue;

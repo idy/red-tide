@@ -1,5 +1,5 @@
 id = "io.gizlet.idy.red-tide"
-version = "1.1.0"
+version = "1.2.0"
 hosted = "gizlet.io/idy/red-tide"
 name = "Red Tide"
 kind = "app"
@@ -9,17 +9,17 @@ subcategories = ["shooter", "action", "arcade"]
 runtime = 1
 license = "Proprietary"
 web_play = true
-description = "Storm a jungle express with three lives and a pulse gauntlet. Catch flying power-ups, dodge robot runners and break through armored gates in eight first-person arcade stages. The train is your first boss."
+description = "Outrun a collapsing viaduct or dive into the river below. Storm floodgates, cross a frozen convoy and dodge timed flames in eight first-person arcade missions. Three lives, five-way shots and a race to escape a living planet."
 color = "#D53924"
 icon = "store/icon.png"
 cover = "store/cover.png"
-screenshots = ["store/supply.png", "store/train.png", "store/gate.png", "store/city.png", "store/foundry.png", "store/sky.png", "store/pilot.png"]
+screenshots = ["store/viaduct.png", "store/city.png", "store/lift.png", "store/quarry.png", "store/lab.png", "store/foundry.png", "store/sky.png", "store/bloom.png"]
 
 [names]
 zh-CN = "赤潮突击队"
 
 [descriptions]
-zh-CN = "三条命，登上穿越丛林瀑布的失控列车。打破飞行货舱，接住五路散射、疾速连发或贯穿光束，迎击机械步兵，轰开装甲闸门。八关第一人称街机冒险，脚下的列车就是第一位首领。"
+zh-CN = "桥面正从脚下炸开！冲过断口，或者落水潜过拦网，搭升降台重返列车。八关第一人称街机冒险，穿过泵站电闸、躲开冰原车队、闯过交错火幕，最后从苏醒的星球撤离。"
 
 [about]
 en = "store/about.en.md"
@@ -47,8 +47,8 @@ actions = { zh-CN = "跳跃、确认或重试" }
 
 [[controls]]
 button = "b"
-action = "Hold to duck, or go back"
-actions = { zh-CN = "按住蹲下，或返回" }
+action = "Hold to duck or dive. Back in menus."
+actions = { zh-CN = "按住蹲下或潜水，菜单中返回" }
 
 [[controls]]
 button = "x"
@@ -57,8 +57,8 @@ actions = { zh-CN = "切换自动前进，在选关画面观看首领演示" }
 
 [[controls]]
 button = "y"
-action = "Face a target or the next landing"
-actions = { zh-CN = "转向目标或下个落点" }
+action = "Face a target or landing. Watch a route in Stages."
+actions = { zh-CN = "转向目标或下个落点，选关时观看路线演示" }
 
 [[controls]]
 button = "l"

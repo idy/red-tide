@@ -13,7 +13,7 @@ pub fn colors(stage: usize) -> [u32; 3] {
         0 => [0x006ace, 0xabe3cf, 0x0c5673],
         1 => [0x1a2457, 0x51dbdc, 0x125580],
         2 => [0x070d2f, 0x6756aa, 0x191c48],
-        3 => [0xb44138, 0xffb859, 0xad4c37],
+        3 => [0x4261bf, 0xffca9a, 0x7897b3],
         4 => [0x291449, 0xbb87e8, 0x412b75],
         5 => [0x320f2c, 0xf05b32, 0xff9621],
         6 => [0x1057a6, 0x84e2fa, 0xffe1b1],
@@ -93,7 +93,7 @@ pub fn platform(stage: usize) -> Geo {
         0 => [0x152439, 0x5e7890, 0x344860, 0xf87529, 0xffdc81],
         1 => [0x132343, 0x346081, 0x223f61, 0x04bcce, 0xa0fff3],
         2 => [0x282947, 0xa4a6c8, 0x545987, 0xff744c, 0x74faff],
-        3 => [0x3b2c35, 0x8e6c60, 0x554552, 0xf79a22, 0xffeb95],
+        3 => [0x263451, 0x83a4c7, 0x355580, 0xf79a22, 0xffeb95],
         4 => [0x271d4e, 0x7866a8, 0x453675, 0x50ccf4, 0x99fffc],
         5 => [0x301f31, 0x665265, 0x47384b, 0xe14c28, 0xffbc32],
         6 => [0x243657, 0x7a9bb7, 0x426289, 0xef5746, 0xfff2b9],
@@ -844,7 +844,7 @@ fn elevator(geo: &mut Geo, side: f32) {
 }
 
 fn mine(geo: &mut Geo, side: f32) {
-    girders(geo, side * 11., -2.25, 0x573542, 0xfeb94a);
+    girders(geo, side * 11., -2.25, 0x324663, 0xfeb94a);
     let wall = |index: usize, band: usize| {
         let phase = TAU * (index % 16) as f32 / 16. + side;
         let offset = (phase * 3.).sin() + 0.6 * (phase * 7.).cos();
@@ -859,7 +859,7 @@ fn mine(geo: &mut Geo, side: f32) {
         vec3(distance * side, rise, index as f32 * 3. - 24.)
     };
     for index in 0..16 {
-        for (band, tint) in [0x8b403a, 0xb75032, 0xffac51, 0xe77832]
+        for (band, tint) in [0x243261, 0x5b80b2, 0xb5e2ff, 0xf3faf9]
             .into_iter()
             .enumerate()
         {
@@ -874,7 +874,7 @@ fn mine(geo: &mut Geo, side: f32) {
             }
             let [start, next, up, end] = face.map(|point| point.to_array());
             geo.tri(start, next, end, tint);
-            geo.tri(end, next, up, blend(tint, 0xffdf71, 0.17));
+            geo.tri(end, next, up, blend(tint, 0xeff8ff, 0.23));
         }
     }
     for (depth, level) in [(-12. * side, 15.), (12. * side, 8.)] {
@@ -939,7 +939,7 @@ fn mine(geo: &mut Geo, side: f32) {
             4.6,
             2.04,
             5,
-            0xb24a33,
+            0x3c5976,
         );
         geo.tube(
             [across, height, depth],
@@ -947,7 +947,7 @@ fn mine(geo: &mut Geo, side: f32) {
             2.19,
             2.16,
             5,
-            0xfe9951,
+            0xfffbf3,
         );
     }
 }
@@ -1355,7 +1355,7 @@ fn luminary(geo: &mut Geo, stage: usize) {
         0 => (-0.345, 31., 13.4, 0xffda77, 0xfff9c9),
         1 => (0.28, 35., 13., 0x77e9f2, 0xd3fff8),
         2 => (-0.315, 18., 21.8, 0xff707b, 0xffc194),
-        3 => (0.36, 29., 17., 0xff9b44, 0xffefb5),
+        3 => (0.36, 29., 17., 0xffb887, 0xfffce4),
         4 => (-0.17, 31., 12.5, 0xe794ff, 0xffd0fa),
         5 => (-0.225, 30., 14., 0xff5126, 0xffa136),
         6 => (-0.39, 30., 12.6, 0xa7efff, 0xfffacc),
@@ -1474,7 +1474,7 @@ fn wisps(geo: &mut Geo, stage: usize) {
     let [lit, shade] = match stage {
         0 => [0xfff7d5, 0xb8eee5],
         1 => [0x87e8ef, 0x429ab9],
-        3 => [0xffcc77, 0xf88842],
+        3 => [0xffdbb7, 0xffaf99],
         5 => [0xdf5130, 0x932d31],
         _ => [0xfffee0, 0xc4eafb],
     };
@@ -1546,7 +1546,7 @@ fn ridges(geo: &mut Geo, stage: usize) {
         0 => [0x88dcca, 0x5bbac0, 0x287995],
         1 => [0x51bbd0, 0x3592ae, 0x36638e],
         2 => [0x9263ad, 0x634a95, 0x373161],
-        3 => [0xffac50, 0xd66735, 0x9e4337],
+        3 => [0xe2f3ff, 0x6ea4d3, 0x597eab],
         4 => [0xbd9efc, 0x8646af, 0x532c85],
         5 => [0xd74527, 0x892037, 0x491535],
         6 => [0xf3fdec, 0x9ee4fd, 0x609ed7],
@@ -1614,7 +1614,7 @@ fn basin(geo: &mut Geo, stage: usize) {
         0 => [0x065776, 0x159bb1, 0x31c7c6, 0x9ffaea],
         1 => [0x123a70, 0x228baa, 0x2ccfd2, 0x9bfef0],
         2 => [0x080c28, 0x342565, 0x6545bd, 0xee8fa0],
-        3 => [0x8d3836, 0xce5f34, 0xf98131, 0xffc771],
+        3 => [0x405885, 0x6589b0, 0x99d4f5, 0xe1fcff],
         4 => [0x201442, 0x503589, 0x9876ff, 0xffb0fb],
         5 => [0xa62c21, 0xf45115, 0xff9321, 0xffde5f],
         6 => [0x538dc8, 0xffdbbe, 0x9fdffe, 0xffffdf],
@@ -2233,7 +2233,7 @@ fn orbit(geo: &mut Geo, stage: usize) {
     }
 }
 
-fn badlands(geo: &mut Geo) {
+fn snowfields(geo: &mut Geo) {
     for index in 0..31 {
         let angle = index as f32 * 2.4 + 0.28;
         let direction = heading(angle);
@@ -2259,15 +2259,15 @@ fn badlands(geo: &mut Geo) {
         for (layer, span) in slopes.windows(2).enumerate() {
             let (low, base) = span[0];
             let (high, top) = span[1];
-            let [sand, shade] = if layer == 2 {
-                [0xffb44f, 0xdd7331]
+            let [snow, shade] = if layer >= 2 {
+                [0xfcfbef, 0xa5ddff]
             } else {
-                [0xe67432, 0xa84b34]
+                [0x8cb6dc, 0x4a76ae]
             };
             for (start, end, front, back, tint) in [
-                (-1., -0.6, 0., 1., sand),
+                (-1., -0.6, 0., 1., snow),
                 (-0.6, 0.32, 1., 1., shade),
-                (0.32, 1., 1., 0., 0x8f3833),
+                (0.32, 1., 1., 0., 0x48729e),
             ] {
                 quad(
                     geo,
@@ -2288,7 +2288,7 @@ fn badlands(geo: &mut Geo) {
                 edge(step as f32 * 1.37 + 9. * noise(index + 17) - 8., -0.9, 3.),
                 right * length,
                 Vec3::Y * 0.6,
-                0xee8636,
+                0xe8faff,
             );
         }
     }
@@ -2430,7 +2430,7 @@ pub fn horizon(stage: usize) -> Geo {
             pylons(&mut geo, stage);
         }
         2 | 4 => orbit(&mut geo, stage),
-        3 => badlands(&mut geo),
+        3 => snowfields(&mut geo),
         6 => cloud_sea(&mut geo),
         _ => spires(&mut geo),
     }

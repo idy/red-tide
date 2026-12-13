@@ -175,6 +175,9 @@ impl Client {
                     }
                 }
                 Drop => Cue::Drop,
+                Crash => Cue::Crash,
+                Splash => Cue::Splash,
+                Pulse => Cue::Pulse,
                 Breach => Cue::Rise,
                 Hit | BossHit => Cue::Hit,
                 Kill => Cue::Blast,
@@ -213,7 +216,7 @@ impl Client {
             if self.profile.impact {
                 match event.kind {
                     Hurt => self.pad.rumble(0.74, 0.52, 165),
-                    Kill | Rise | Clear => self.pad.rumble(0.43, 0.72, 110),
+                    Kill | Rise | Clear | Crash => self.pad.rumble(0.43, 0.72, 110),
                     BossHit => self.pad.rumble(0.14, 0.26, 52),
                     _ => {}
                 }
@@ -225,6 +228,7 @@ impl Client {
         self.update(raw, elapsed, focused);
         let track = match self.page {
             Page::Title | Page::Map | Page::Controls => 0,
+            Page::Play | Page::Demo if self.game.leaving() => 10,
             Page::Result if self.game.phase == Phase::Clear => 10,
             _ if self.game.boss.is_some() => 9,
             _ => self.game.stage + 1,
@@ -275,12 +279,7 @@ impl Client {
             return;
         }
         if self.page == Page::Demo {
-            if tap(B)
-                || tap(Start)
-                || tap(X)
-                || matches!(self.game.phase, Phase::Dead | Phase::Clear)
-                    && self.game.phase_time > 1.2
-            {
+            if tap(B) || tap(Start) || tap(X) || tap(Y) || self.game.result_ready() {
                 self.show(Page::Map);
                 return;
             }
@@ -288,13 +287,21 @@ impl Client {
                 self.remaining = (self.remaining + elapsed).min(0.1);
                 while self.remaining >= DT {
                     self.remaining -= DT;
+                    let exiting = self.game.leaving();
                     self.game.step(self.game.autopilot());
+                    if !exiting && self.game.leaving() {
+                        self.cue(Cue::Rescue)
+                    }
                     self.events();
                 }
             }
             return;
         }
         if self.page == Page::Play {
+            if self.game.leaving() && (tap(A) || tap(Start)) {
+                self.show(Page::Result);
+                return;
+            }
             if tap(Start) && !matches!(self.game.phase, Phase::Clear | Phase::Dead) {
                 self.show(Page::Pause);
                 self.cue(Cue::Select);
@@ -331,12 +338,14 @@ impl Client {
                     fire: frame.active(R1),
                     snap: std::mem::take(&mut self.snap),
                 };
+                let exiting = self.game.leaving();
                 self.game.step(input);
+                if !exiting && self.game.leaving() {
+                    self.cue(Cue::Rescue)
+                }
                 self.events();
-                if matches!(self.game.phase, Phase::Dead | Phase::Clear) {
-                    if self.game.phase_time > 0.68 {
-                        self.finish_encounter()
-                    }
+                if self.game.result_ready() {
+                    self.finish_encounter();
                     break;
                 }
             }
@@ -387,12 +396,22 @@ impl Client {
                 }
                 if tap(B) {
                     self.show(Page::Title)
-                } else if tap(X) {
-                    self.game = Game::new(self.choice, crate::game::CHECKPOINTS - 1);
+                } else if tap(X) || tap(Y) {
+                    let start = if tap(X) {
+                        crate::game::CHECKPOINTS - 1
+                    } else {
+                        0
+                    };
+                    self.game = Game::new(self.choice, start);
                     self.lives = 1;
                     self.motion = Motion::default();
                     self.auto_run = false;
                     self.show(Page::Demo);
+                    if tap(Y) && self.profile.sound {
+                        if let Some(audio) = &mut self.audio {
+                            audio.stage_start()
+                        }
+                    }
                 } else if accept && self.choice <= self.profile.unlocked {
                     self.enter(self.choice, false)
                 }
@@ -517,6 +536,52 @@ mod tests {
         assert_eq!(client.page, Page::Map);
         assert_eq!(client.game.phase, Phase::Clear);
         assert_eq!(client.profile, progress);
+    }
+    #[test]
+    fn mission_demo_shows_the_collapsing_span_without_spending_lives_or_saving() {
+        let mut client = Client::new(true);
+        let initial = client.profile.clone();
+        client.show(Page::Map);
+        client.update(tap(Y), DT, true);
+        assert_eq!(client.page, Page::Demo);
+        assert_eq!(client.game.deck, 0);
+        let mut explosions = 0;
+        for _ in 0..1500 {
+            client.update(Frame::default(), DT, true);
+            if client
+                .game
+                .events
+                .iter()
+                .any(|event| event.kind == EventKind::Crash)
+            {
+                explosions += 1
+            }
+            if client.game.deck >= 2 {
+                break;
+            }
+        }
+        assert!(explosions >= 4);
+        client.update(tap(B), DT, true);
+        assert_eq!(client.page, Page::Map);
+        assert_eq!(client.profile, initial);
+    }
+    #[test]
+    fn extraction_delays_the_result_and_allows_skip() {
+        let mut client = Client::new(true);
+        client.game = Game::new(7, 4);
+        client.show(Page::Play);
+        client.game.phase = Phase::Clear;
+        client.game.phase_time = 0.;
+        for _ in 0..120 {
+            client.update(Frame::default(), DT, true)
+        }
+        assert_eq!(client.page, Page::Play);
+        assert!(client.game.leaving());
+        client.update(tap(A), DT, true);
+        assert_eq!(client.page, Page::Result);
+        client.update(Frame::default(), DT, true);
+        client.update(tap(A), DT, true);
+        assert_eq!(client.page, Page::Title);
     }
     #[test]
     fn pause_preserves_encounter_and_unfocus_stops_play() {

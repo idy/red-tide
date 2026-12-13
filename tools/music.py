@@ -142,6 +142,16 @@ class Arrangement:
         third = 3 if chord in "14" else 4
         notes = (root, root + third, root + 7, root + 12, root + third + 12)
         sparse = section == "C" and bar < 4
+        if song.name == "mine":
+            if bar % 4 == 0:
+                self.play(self.keys, 0, "wind", root + 12, 15, 0.09)
+            if section in "RACa" and bar != 7:
+                for step, offset in ((0, 24), (3, 19), (6, 12)):
+                    self.play(self.keys, step, "frost", root + offset, 4, 0.17 if bar % 2 == 0 else 0.095)
+        if song.name == "mind" and section in "CARa" and bar != 7:
+            self.play(self.keys, 2.5, "hatch", root - 12, 4.7, 0.21 if sparse else 0.14)
+            for step, offset in ((10, -5), (12, 0)):
+                self.play(self.keys, step, "hatch", root + offset, 1.6, 0.18 if bar % 2 == 0 else 0.11)
         if section in "BhC" or song.name in ("city", "mind", "elevator"):
             for note in notes[:3]:
                 self.play(self.keys, 0, "wash", note - 12, 15.9, 0.092 if section == "C" else 0.069)

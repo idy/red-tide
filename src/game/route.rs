@@ -173,6 +173,9 @@ impl Game {
         }
         self.platforms.clear();
         self.rebuild();
+        if episode!(self, begin) {
+            return;
+        }
         if arena(self.deck) && self.deck != FINAL {
             self.spawn_squad();
             self.send_courier();

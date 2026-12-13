@@ -8,6 +8,20 @@ use glam::{vec2, vec3, Mat4, Quat, Vec2, Vec3};
 use raylib_sys as rl;
 use std::f32::consts::{PI, TAU};
 use std::ffi::CString;
+#[path = "scene/bloom.rs"]
+mod bloom;
+#[path = "scene/bridge.rs"]
+mod bridge;
+#[path = "scene/climb.rs"]
+mod climb;
+#[path = "scene/convoy.rs"]
+mod convoy;
+#[path = "scene/episodes.rs"]
+mod episodes;
+#[path = "scene/locks.rs"]
+mod locks;
+#[path = "scene/rescue.rs"]
+mod rescue;
 
 pub const PAPER: u32 = 0xfff2cf;
 pub const NAVY: u32 = 0x0c1324;
@@ -129,6 +143,8 @@ impl Drop for Lighting {
 }
 
 struct Locale {
+    chapter: episodes::Set,
+    extraction: Option<rescue::Flight>,
     index: usize,
     sky: Mesh,
     side: Mesh,
@@ -168,6 +184,8 @@ impl Locale {
             None
         };
         Self {
+            chapter: episodes::Set::new(index),
+            extraction: (index == 7).then(|| rescue::Flight::load()),
             index,
             sky: Mesh::new(world::horizon(index)),
             side: Mesh::new(world::vista(index)),
@@ -272,6 +290,27 @@ impl Motion {
                 self.stopped = self.stopped.max(0.038);
                 self.hit = 0.22;
                 (24, FIRE, 7.5)
+            }
+            Crash => {
+                self.shake = self.shake.max(0.5);
+                self.rings.push(Shock {
+                    pos,
+                    age: 0.,
+                    color: FIRE,
+                });
+                (19, GOLD, 7.2)
+            }
+            Splash => {
+                self.shake = self.shake.max(0.19);
+                (18, ICE, 5.6)
+            }
+            Pulse => {
+                self.rings.push(Shock {
+                    pos,
+                    age: 0.,
+                    color: ICE,
+                });
+                (9, ICE, 3.4)
             }
             Hurt => {
                 self.shake = 1.;
@@ -418,6 +457,8 @@ impl Infantry {
 }
 
 pub struct Scene {
+    scenery_scroll: f32,
+    last_tick: f32,
     lighting: Lighting,
     place: Locale,
     pilot: Mesh,
@@ -473,6 +514,8 @@ fn transform(pos: Vec3, yaw: f32, size: f32) -> Mat4 {
 impl Scene {
     pub unsafe fn new(lite: bool) -> Self {
         Self {
+            scenery_scroll: 0.,
+            last_tick: 0.,
             lighting: Lighting::load(),
             place: Locale::load(0),
             pilot: Mesh::new(models::pilot()),
@@ -554,6 +597,12 @@ impl Scene {
             (target_height as f32 * (0.5 + direction.y * 0.83)).clamp(1., size.y - 1.) as i32;
         rl::BeginTextureMode(self.surface);
         rl::ClearBackground(tint(haze, 255));
+        if !portrait && game.leaving() {
+            if let Some(flight) = &self.place.extraction {
+                flight.draw(&mut self.lighting, game.phase_time, aspect, size);
+                return self.present(size, width, height);
+            }
+        }
         rl::DrawRectangleGradientV(0, 0, target_width, horizon, tint(top, 255), tint(haze, 255));
         rl::DrawRectangleGradientV(
             0,
@@ -572,15 +621,21 @@ impl Scene {
         rl::rlEnableShader(light.shader.id);
         let place = &self.place;
         light.draw(&place.sky, fixed, 0., 0., Layer::Backdrop);
-        #[cfg(target_os = "emscripten")]
-        {
-            unsafe extern "C" {
-                fn glClear(mask: u32);
-            }
-            const GL_DEPTH_BUFFER_BIT: u32 = 0x0100;
-            glClear(GL_DEPTH_BUFFER_BIT);
-        }
-        let travel = if stage == 0 { time * 11. } else { 0. };
+        clear_distant_depth();
+        let speed = match stage {
+            0 if !game.bridge.swimming && game.bridge.lift.is_none() => 11.,
+            0 => 0.77,
+            3 => 14.,
+            _ => 0.,
+        };
+        let delta = time - self.last_tick;
+        self.scenery_scroll = if (0.0..=0.2).contains(&delta) {
+            (self.scenery_scroll + speed * delta).rem_euclid(48.)
+        } else {
+            (time * speed).rem_euclid(48.)
+        };
+        let travel = self.scenery_scroll;
+        self.last_tick = time;
         let repeat = (eye.z - travel + 24.).div_euclid(48.) * 48. + travel;
         for step in -1..=1 {
             let center = repeat + step as f32 * 48.;
@@ -590,7 +645,14 @@ impl Scene {
             let elevation = if portrait {
                 0.
             } else {
-                game.platforms[usize::from(game.deck > 0)].center.y * 0.86
+                let height = game.platforms[usize::from(game.deck > 0)].center.y;
+                if stage == 2 {
+                    height - (height * 0.36).sin() * 3.2
+                } else if stage == 4 {
+                    height * 0.94
+                } else {
+                    height * 0.86
+                }
             };
             let wide = if stage == 3 || stage == 4 { 1.55 } else { 1. };
             let surrounds = Mat4::from_translation(vec3(0., elevation, center))
@@ -646,6 +708,7 @@ impl Scene {
         } else {
             for platform in &game.platforms {
                 if !platform.active
+                    || game.replace_floor(platform.index)
                     || !view.visible(platform.center, platform.depth.max(platform.width) * 0.68)
                 {
                     continue;
@@ -657,6 +720,7 @@ impl Scene {
                 );
                 light.draw(&place.floor, view.clip * matrix, 0., 0., Layer::Scene);
             }
+            place.chapter.draw(light, &view, game, motion);
             if let Some(boxed) = game.courier.filter(|flight| view.visible(flight.pos, 2.)) {
                 let delta = eye - boxed.pos;
                 let yaw = delta.x.atan2(delta.z);
@@ -696,6 +760,9 @@ impl Scene {
                 }
             }
             for drone in &game.drones {
+                if drone.kind >= 5 || (stage == 7 && drone.kind <= 3) {
+                    continue;
+                }
                 if drone.kind == 4 {
                     let rise = (1. - drone.age * 2.4).max(0.).powi(2);
                     let gate = view.clip * Mat4::from_translation(drone.pos - Vec3::Y * rise * 6.5);
@@ -810,9 +877,14 @@ impl Scene {
                 } else {
                     0.
                 };
+                let submerged = if game.bridge.swimming {
+                    0.07 + 0.08 * player.duck
+                } else {
+                    0.
+                };
                 let wrist = vec3(
                     0.35 + stride * 0.018,
-                    -0.33 + recoil * 0.026 + stride.abs() * 0.017 - tumble * 0.046,
+                    -0.33 + recoil * 0.026 + stride.abs() * 0.017 - tumble * 0.046 - submerged,
                     -0.24 + recoil * 0.074,
                 );
                 let arm = Mat4::from_translation(wrist)
@@ -839,11 +911,18 @@ impl Scene {
                 let muzzle = (tip.truncate() * vec2(0.5, -0.5) + Vec2::splat(0.5)) * view.size;
                 finish_geometry();
                 impact_effects(&view, game, motion, muzzle);
+                if game.bridge.swimming {
+                    river_effects(size, player.duck, time);
+                }
             }
         }
         if portrait || exhibition {
             finish_geometry();
         }
+        self.present(size, width, height)
+    }
+
+    unsafe fn present(&self, size: Vec2, width: i32, height: i32) -> Cost {
         rl::EndTextureMode();
         rl::DrawTexturePro(
             self.surface.texture,
@@ -853,7 +932,18 @@ impl Scene {
             0.,
             tint(0xffffff, 255),
         );
-        light.cost
+        self.lighting.cost
+    }
+}
+
+unsafe fn clear_distant_depth() {
+    #[cfg(target_os = "emscripten")]
+    {
+        unsafe extern "C" {
+            fn glClear(mask: u32);
+        }
+        const GL_DEPTH_BUFFER_BIT: u32 = 0x0100;
+        glClear(GL_DEPTH_BUFFER_BIT);
     }
 }
 
@@ -868,9 +958,61 @@ unsafe fn finish_geometry() {
 unsafe fn dot(pos: Vec2, size: f32, color: u32, alpha: u8) {
     rl::DrawCircleSector(pt(pos), size, 0., 360., 8, tint(color, alpha));
 }
+unsafe fn river_effects(size: Vec2, dive: f32, time: f32) {
+    let scale = size.y / 480.;
+    let depth = (dive * 1.6 - 0.45).clamp(0., 1.);
+    if depth > 0. {
+        rl::DrawRectangleGradientV(
+            0,
+            0,
+            size.x as i32,
+            size.y as i32,
+            tint(0x47ebfe, (depth * 48.) as u8),
+            tint(0x032556, (depth * 140.) as u8),
+        );
+    }
+    for index in 1..=16 {
+        let seed = index as f32;
+        let radius = (1.7 + seed % 4.) * scale;
+        let progress = (seed * 0.371 + time * (0.25 + seed % 3. * 0.05)).fract();
+        let across = if index % 2 == 0 { 0.06 } else { 0.8 };
+        let pos = vec2(
+            (across + 0.04 * (seed % 4.4)) * size.x + scale * 9. * (time * 4. + seed).cos(),
+            size.y * (1. - progress * (depth * 0.68 + 0.32)),
+        );
+        rl::DrawRing(
+            pt(pos),
+            radius * 0.67,
+            radius,
+            0.,
+            360.,
+            8,
+            tint(0xd5ffff, ((1. - progress) * 176.) as u8),
+        );
+    }
+}
+
 unsafe fn field_effects(view: &View, game: &Game, motion: &Motion) {
     let scale = view.size.y / 480.;
     let eye = game.player.eye();
+    if game.stage == 3 {
+        for index in 1..=64 {
+            let seed = index as f32;
+            let layer = 0.32 + (seed * 0.613).fract();
+            let across = (seed * 0.758 - motion.seconds * 0.16 * layer - game.player.yaw * 0.64)
+                .rem_euclid(1.);
+            let height = (seed * 0.913 + motion.seconds * 0.24 * layer + game.player.pitch * 0.68)
+                .rem_euclid(1.);
+            let tail = scale * layer;
+            let from = view.size * vec2(across, height);
+            rl::DrawLineEx(
+                pt(from),
+                pt(from + vec2(-3., 3.8) * tail),
+                tail * 2.,
+                tint(0xeaffff, 175),
+            );
+        }
+    }
     for surface in &game.platforms {
         if let Some(mark) = surface.mark {
             if game.locked && surface.index != game.deck {

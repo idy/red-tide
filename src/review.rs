@@ -128,6 +128,84 @@ impl Review {
                         );
                     }
                 }
+                for stage in 0..8 {
+                    app.client.game = Game::new(stage, 0);
+                    app.client.motion = scene::Motion::default();
+                    for tick in 0..=840 {
+                        let game = &mut app.client.game;
+                        app.client.motion.tick(game::DT);
+                        game.step(game.autopilot());
+                        for event in &game.events {
+                            app.client.motion.effect(event.kind, event.pos)
+                        }
+                        let take = if stage == 0 {
+                            matches!(tick, 500 | 550 | 620 | 658 | 690 | 718 | 735 | 754)
+                        } else {
+                            matches!(tick, 10 | 42 | 70 | 100 | 131 | 167 | 201 | 238 | 335)
+                        };
+                        if take {
+                            shot(app, &format!("mission-{}-{tick:03}", stage + 1))
+                        }
+                    }
+                }
+                app.client.game = Game::new(0, 0);
+                app.client.motion = scene::Motion::default();
+                let mut wet_frames = 0;
+                let mut lift = false;
+                for _ in 0..2100 {
+                    let game = &mut app.client.game;
+                    app.client.motion.tick(game::DT);
+                    let input = play_route(game, true);
+                    game.step(input);
+                    for event in &game.events {
+                        app.client.motion.effect(event.kind, event.pos)
+                    }
+                    if game.bridge.swimming {
+                        wet_frames += 1;
+                        if matches!(wet_frames, 10 | 44 | 90 | 150 | 224)
+                            || game.player.duck > 0.85 && wet_frames % 30 == 0
+                        {
+                            shot(app, &format!("river-{wet_frames:03}"))
+                        }
+                    } else if game.bridge.lift.is_some_and(|ride| ride > 0.54) && !lift {
+                        shot(app, "river-lift");
+                        lift = true;
+                    } else if game.deck == 2 {
+                        break;
+                    }
+                }
+                assert!(
+                    lift && wet_frames > 0 && app.client.game.deck == 2,
+                    "swim route must return to deck 2"
+                );
+                app.client.game = Game::new(7, 4);
+                app.client.motion = scene::Motion::default();
+                let mut shield = false;
+                for _ in 0..60 * 120 {
+                    let game = &mut app.client.game;
+                    app.client.motion.tick(game::DT);
+                    game.step(game.autopilot());
+                    for event in &game.events {
+                        app.client.motion.effect(event.kind, event.pos)
+                    }
+                    if game.shielded() && !shield {
+                        shot(app, "regrowth");
+                        shield = true
+                    }
+                    if app.client.game.phase == game::Phase::Clear {
+                        break;
+                    }
+                }
+                assert!(shield && app.client.game.phase == game::Phase::Clear);
+                for tick in 0..420 {
+                    app.client.game.step(game::Input::default());
+                    app.client.motion.tick(game::DT);
+                    if matches!(tick, 75 | 147 | 192 | 248 | 310 | 378) {
+                        shot(app, &format!("escape-{tick:03}"));
+                    }
+                }
+                app.client.page = Page::Result;
+                shot(app, "final");
             }
             Self::Bench(frames) => {
                 app.client.page = Page::Play;
@@ -189,6 +267,19 @@ impl Review {
             }
         }
     }
+}
+
+fn play_route(game: &Game, river: bool) -> game::Input {
+    let mut input = game.autopilot();
+    if river && game.deck == 1 && !game.bridge.swimming && game.bridge.lift.is_none() {
+        input.jump = false;
+        if game.bridge.elapsed.is_some_and(|elapsed| elapsed > 1.05) {
+            input.strafe = 0.;
+            input.forward = 0.;
+            input.look = (-0.32 - game.player.pitch).clamp(-1., 1.);
+        }
+    }
+    input
 }
 
 #[cfg(not(feature = "gizlet-os"))]
@@ -261,37 +352,23 @@ unsafe fn record(app: &mut App, directory: PathBuf) -> std::io::Result<()> {
         frame_index += 1;
     }
     let segments = [
-        (0, 0, 0, 15, "train"),
-        (0, 0, 1, 7, "train"),
-        (0, 4, 0, 9, "boss"),
-        (1, 1, 0, 6, "city"),
-        (2, 2, 0, 6, "elevator"),
-        (3, 4, 2, 5, "mine"),
-        (4, 4, 4, 5, "lab"),
-        (5, 0, 9, 6, "foundry"),
-        (6, 0, 9, 6, "fleet"),
-        (7, 4, 0, 8, "boss"),
+        (0, 0, 0, 14, "train"),
+        (0, 0, 8, 14, "train"),
+        (0, 4, 0, 6, "boss"),
+        (1, 0, 0, 6, "city"),
+        (2, 0, 0, 9, "elevator"),
+        (3, 0, 0, 7, "mine"),
+        (4, 0, 0, 10, "lab"),
+        (5, 0, 0, 8, "foundry"),
+        (6, 0, 0, 8, "fleet"),
+        (7, 0, 0, 7, "mind"),
+        (7, 4, 9, 6, "boss"),
+        (7, 4, 0, 10, "boss"),
     ];
     for (stage, checkpoint, offset, seconds, music) in segments {
-        let final_stage = stage == 7;
+        let final_stage = stage == 7 && checkpoint == 4 && offset == 0;
         let mut skip = offset * 60;
-        if stage == 0 && offset == 1 {
-            let mut trial = Game::new(0, 0);
-            let mut frames = 0;
-            while frames < 90 * 60 {
-                trial.step(trial.autopilot());
-                frames += 1;
-                if trial
-                    .events
-                    .iter()
-                    .any(|event| event.kind == game::EventKind::Breach)
-                {
-                    break;
-                }
-            }
-            assert!(frames < 90 * 60);
-            skip = frames - 4 * 60;
-        } else if final_stage {
+        if final_stage {
             let mut trial = Game::new(stage, checkpoint);
             let mut frames = 0;
             while trial.phase != game::Phase::Clear && frames < 120 * 60 {
@@ -308,10 +385,14 @@ unsafe fn record(app: &mut App, directory: PathBuf) -> std::io::Result<()> {
         if frame_index == 210 {
             writeln!(events, "{frame_index} StageStart")?;
         }
-        for tick in 0..skip + seconds * 60 + if final_stage { 186 } else { 0 } {
+        for tick in 0..skip + seconds * 60 + if final_stage { 544 } else { 0 } {
             let game = &mut app.client.game;
             app.client.motion.tick(game::DT);
-            game.step(game.autopilot());
+            let exiting = game.leaving();
+            game.step(play_route(game, stage == 0 && offset == 8));
+            if game.leaving() && !exiting {
+                writeln!(events, "{frame_index} TRACK:victory")?;
+            }
             for event in &game.events {
                 if tick >= skip {
                     if event.kind == game::EventKind::Shot && game.player.spread > 0. {
@@ -325,12 +406,8 @@ unsafe fn record(app: &mut App, directory: PathBuf) -> std::io::Result<()> {
             if tick < skip {
                 continue;
             }
-            if game.phase == game::Phase::Clear
-                && game.phase_time > 0.68
-                && app.client.page != Page::Result
-            {
+            if game.result_ready() {
                 app.client.page = Page::Result;
-                writeln!(events, "{frame_index} TRACK:victory")?;
             }
             capture(app)?;
             frame_index += 1;
