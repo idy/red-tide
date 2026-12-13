@@ -146,6 +146,9 @@ fn a_missed_jump_returns_to_the_same_deck_without_a_free_clear() {
 #[test]
 fn rapid_fire_magnetism_precision_fan_and_combo() {
     let mut game = Game::new(0, 0);
+    game.drones.truncate(2);
+    game.courier = None;
+    game.drop_capsule();
     let eye = game.player.eye();
     game.drones[0].pos = eye + Vec3::new(2.0, 0.0, -15.0);
     game.drones[1].pos = eye + Vec3::new(-3.2, 0.0, -15.0);
@@ -173,7 +176,8 @@ fn rapid_fire_magnetism_precision_fan_and_combo() {
         game.shoot(true);
     }
     assert!(game.drones.is_empty());
-    assert_eq!(game.tracers.len(), 3);
+    assert_eq!(game.tracers.len(), 5);
+    assert!(game.tracers[3].end.x < -18.0 && game.tracers[4].end.x > 18.0);
     assert_eq!(game.combo, 2);
     assert_eq!(game.kills, 2);
     assert_eq!(game.score, 450);
@@ -181,6 +185,195 @@ fn rapid_fire_magnetism_precision_fan_and_combo() {
     game.hurt(20, eye);
     assert_eq!(game.combo, 0);
     assert_eq!(game.player.hp, 80);
+}
+
+#[test]
+fn opening_courier_crosses_the_reticle_and_bounces_to_the_player() {
+    for stage in 0..8 {
+        for forward in [0.0, 1.0] {
+            let mut game = Game::new(stage, 0);
+            game.player.hp = 80;
+            assert_eq!(game.courier.unwrap().power, Power::Spread);
+            let mut drops = 0;
+            let mut lowest = f32::INFINITY;
+            let mut bounced = false;
+            for _ in 0..120 {
+                game.step(Input {
+                    fire: true,
+                    forward,
+                    ..Input::default()
+                });
+                if let Some(courier) = game.courier {
+                    let runner = game.drones.iter().find(|drone| drone.kind == 3).unwrap();
+                    let bearing = |point: Vec3| aim_angles(point - game.player.eye()).0;
+                    assert!(bearing(courier.pos) - bearing(runner.pos) > 0.26);
+                }
+                if let Some(drop) = game
+                    .events
+                    .iter()
+                    .find(|event| event.kind == EventKind::Drop)
+                {
+                    assert!(game.courier.is_none());
+                    assert_eq!(game.pickups, [drop.pos]);
+                    assert_eq!(game.pickup_power, Power::Spread);
+                    drops += 1;
+                }
+                if let Some(pos) = game.pickups.first() {
+                    lowest = lowest.min(pos.y);
+                    bounced |= pos.y > lowest + 0.12;
+                }
+                if event(&game, EventKind::Pickup) {
+                    break;
+                }
+            }
+            assert_eq!(drops, 1);
+            assert!(event(&game, EventKind::Pickup));
+            assert!(game.pickups.is_empty());
+            assert_eq!(game.player.hp, 88);
+            assert_eq!(game.player.power, Power::Spread);
+            assert_eq!(game.player.spread, 7.0);
+            if forward == 0.0 {
+                assert!(bounced);
+            }
+        }
+    }
+}
+
+#[test]
+fn power_cadence_and_piercing_do_not_multiply_individual_hits() {
+    for (power, period, rays) in [
+        (Power::Spread, 7, 5),
+        (Power::Rapid, 3, 1),
+        (Power::Laser, 10, 1),
+    ] {
+        let mut game = Game::new(0, 0);
+        game.player.power = power;
+        game.player.spread = 7.0;
+        game.courier = None;
+        let eye = game.player.eye();
+        for (index, unit) in game.drones.iter_mut().enumerate() {
+            unit.pos = eye - Vec3::Z * (8.0 + 6.0 * index as f32);
+        }
+        game.drones[2].pos.x = 5.0;
+        game.shoot(true);
+        assert_eq!(game.tracers.len(), rays);
+        assert_eq!(
+            game.drones[2].hp,
+            if power == Power::Spread { 9 } else { 12 }
+        );
+        match power {
+            Power::Laser => {
+                assert_eq!(game.drones[0].hp, 5);
+                assert_eq!(game.drones[1].hp, 5);
+                assert!(game.tracers[0].end.z < game.drones[1].pos.z);
+            }
+            Power::Rapid => {
+                assert_eq!(game.drones[0].hp, 10);
+                assert_eq!(game.drones[1].hp, 12);
+            }
+            Power::Spread => {
+                assert_eq!(game.drones[0].hp, 9);
+                assert_eq!(game.drones[1].hp, 12);
+            }
+        }
+        for _ in 1..period {
+            game.shoot(true);
+        }
+        assert_eq!(game.tracers.len(), rays);
+        game.shoot(true);
+        assert_eq!(game.tracers.len(), rays * 2);
+        if power == Power::Laser {
+            assert_eq!(game.kills, 2);
+            assert_eq!(game.drones.len(), 1);
+        }
+        game.player.spread = DT;
+        game.cooldown = 0;
+        game.tracers.clear();
+        game.step(Input {
+            fire: true,
+            ..Input::default()
+        });
+        assert_eq!(game.tracers.len(), 1);
+        assert_eq!(game.cooldown, 7);
+    }
+}
+
+#[test]
+fn runner_pulses_are_horizontal_duckable_and_never_hit_from_behind() {
+    for (duck, turn_away, hp) in [(false, false, 84), (true, false, 100), (false, true, 100)] {
+        let mut game = Game::new(0, 0);
+        game.courier = None;
+        game.drones.retain(|unit| unit.kind == 3);
+        game.drones[0].cooldown = 1.1;
+        game.next_attack = 10.0;
+        assert!((5.0..=10.0).contains(&game.player.eye().distance(game.drones[0].pos)));
+        let start = game.drones[0].pos;
+        let mut fired = false;
+        for _ in 0..120 {
+            game.step(Input {
+                duck: fired && duck,
+                ..Input::default()
+            });
+            let runner = game.drones[0];
+            assert!((runner.pos.y - game.floor().center.y - 1.18).abs() < 0.001);
+            assert!(runner.heading.is_finite());
+            if event(&game, EventKind::EnemyShot) {
+                assert!(!fired);
+                fired = true;
+                assert!(runner.pos.z > start.z + 2.0);
+                assert!(runner.gait > 7.0);
+                let shot = game.projectiles[0];
+                assert_eq!(shot.pos.y, 1.62);
+                assert_eq!(shot.vel.y, 0.0);
+                if turn_away {
+                    game.player.yaw = std::f32::consts::PI;
+                }
+            }
+        }
+        assert!(fired);
+        assert_eq!(game.player.hp, hp);
+    }
+}
+
+#[test]
+fn walking_to_the_front_cannot_leave_a_required_runner_behind() {
+    for stage in 0..8 {
+        for checkpoint in 0..CHECKPOINTS - 1 {
+            let mut game = Game::new(stage, checkpoint);
+            for frame in 0..60 * 28 {
+                let wave = game
+                    .waves
+                    .iter()
+                    .find(|wave| !wave.passed && wave.eta < 0.4);
+                game.step(Input {
+                    forward: 1.0,
+                    fire: frame >= 85,
+                    snap: frame >= 120 && frame % 30 == 0,
+                    jump: wave.is_some_and(|wave| !wave.high) && game.player.grounded,
+                    duck: wave.is_some_and(|wave| wave.high),
+                    ..Input::default()
+                });
+                if frame == 150 {
+                    assert!(
+                        game.drones.iter().all(|unit| unit.kind != 3),
+                        "stage {stage} checkpoint {checkpoint} eye {:?}, runner {:?}",
+                        game.player.eye(),
+                        game.drones.iter().find(|unit| unit.kind == 3)
+                    );
+                }
+                if !game.locked || game.phase == Phase::Dead {
+                    break;
+                }
+            }
+            assert!(
+                !game.locked,
+                "stage {stage} checkpoint {checkpoint} {:?}, hp {}, {} live",
+                game.phase,
+                game.player.hp,
+                game.drones.len()
+            );
+        }
+    }
 }
 
 #[test]
@@ -247,13 +440,17 @@ fn wave_height_and_stripe_deadlines_matter() {
 fn checkpoint_retry_restores_bank_and_recreates_encounter() {
     let mut game = Game::new(0, 2);
     game.restore_score(7000, 28);
-    let positions = game.pickups.clone();
+    let courier = game.courier.unwrap();
     let count = game.drones.len();
-    game.player.pos = positions[0] - Vec3::Y;
-    game.step(Input {
-        fire: true,
-        ..Input::default()
-    });
+    for _ in 0..180 {
+        game.step(game.autopilot());
+        if event(&game, EventKind::Pickup) {
+            break;
+        }
+    }
+    assert!(event(&game, EventKind::Pickup));
+    assert_eq!(game.player.power, courier.power);
+    assert!(game.courier.is_none());
     assert!(game.score > 7000 && game.pickups.is_empty());
     for _ in 0..1800 {
         game.step(Input::default());
@@ -272,10 +469,148 @@ fn checkpoint_retry_restores_bank_and_recreates_encounter() {
     assert_eq!(game.score, 7000);
     assert_eq!(game.kills, 28);
     assert_eq!(game.drones.len(), count);
-    assert_eq!(game.pickups, positions);
+    assert!(game.pickups.is_empty() && game.bounce.is_none());
+    assert_eq!(game.courier.unwrap().pos, courier.pos);
+    assert_eq!(game.courier.unwrap().power, courier.power);
     assert_eq!(game.player.hp, 100);
     assert_eq!(game.player.spread, 0.0);
     assert!(game.stripes.is_empty() && game.waves.is_empty() && game.projectiles.is_empty());
+}
+
+#[test]
+fn revive_restores_the_fight_without_replaying_the_checkpoint() {
+    for checkpoint in [2, 4] {
+        let mut game = Game::new(0, checkpoint);
+        game.restore_score(7000, 28);
+        if checkpoint == 4 {
+            idle(&mut game, 260);
+            assert_eq!(game.phase, Phase::Boss);
+            game.boss.as_mut().unwrap().hp = 490;
+        } else {
+            idle(&mut game, 35);
+            assert_eq!(game.phase, Phase::Run);
+            game.drones[0].hp = 4;
+        }
+        let phase = game.phase;
+        let time = game.phase_time;
+        let encounter = game.encounter;
+        let squad = game.squad;
+        let drones = |game: &Game| {
+            game.drones
+                .iter()
+                .map(|unit| (unit.kind, unit.pos, unit.hp))
+                .collect::<Vec<_>>()
+        };
+        let survivors = drones(&game);
+        let core = game.boss.map(|boss| (boss.pos, boss.hp));
+        game.award(200);
+        game.kills += 1;
+        game.player.spread = 6.0;
+        game.player.grounded = false;
+        game.player.vel = Vec3::Y * 4.0;
+        game.projectiles.push(Projectile {
+            pos: game.player.eye(),
+            vel: Vec3::X,
+            radius: 0.2,
+        });
+        game.passage_attack();
+        game.hurt(100, game.player.pos);
+        assert_eq!(game.phase, Phase::Dead);
+        assert_eq!(game.phase_time, 0.0);
+        idle(&mut game, 33);
+        assert!(game.phase_time > 0.54);
+        game.revive();
+        assert_eq!(game.phase, phase);
+        assert_eq!(game.phase_time, time);
+        assert_eq!(game.encounter, encounter);
+        assert_eq!(game.squad, squad);
+        assert_eq!(game.checkpoint, checkpoint);
+        assert_eq!(game.deck, checkpoint * SECTION);
+        assert_eq!(game.score, 7200);
+        assert_eq!(game.kills, 29);
+        assert_eq!(drones(&game), survivors);
+        assert_eq!(game.boss.map(|boss| (boss.pos, boss.hp)), core);
+        assert!(
+            game.events.is_empty()
+                && game.stripes.is_empty()
+                && game.waves.is_empty()
+                && game.projectiles.is_empty()
+        );
+        assert_eq!(game.player.pos, game.floor().center);
+        assert!(game.player.grounded);
+        assert_eq!(game.player.vel, Vec3::ZERO);
+        assert_eq!(game.player.hp, 100);
+        assert_eq!(game.player.spread, 0.0);
+        assert_eq!(game.player.invulnerable, 2.0);
+        game.hurt(100, game.player.pos);
+        assert_eq!(game.player.hp, 100);
+        game.step(game.autopilot());
+        assert_eq!(game.phase_time, time + DT);
+        game.revive();
+        assert_eq!(game.phase_time, time + DT);
+        game.retry();
+        assert_eq!(game.score, 7000);
+        assert_eq!(game.kills, 28);
+    }
+}
+
+#[test]
+fn barrier_waits_for_every_survivor_and_breaks_once_at_the_emitter() {
+    let mut game = Game::new(0, 0);
+    game.deck = 5;
+    game.player.pos = game.route[5].center + Vec3::Z * 3.0;
+    game.arrive();
+    game.squad = 4;
+    game.next_squad = 0.0;
+    game.drones.truncate(1);
+    game.direct();
+    assert_eq!(game.squad, 4);
+    assert_ne!(game.drones[0].kind, 4);
+    game.drones.clear();
+    game.courier = None;
+    game.direct();
+    assert_eq!(game.squad, 5);
+    assert_eq!(game.drones.len(), 1);
+    let floor = game.floor();
+    let gate = floor.center + Vec3::new(0.0, 1.9, -floor.depth * 0.5 - 3.3);
+    assert_eq!(game.drones[0].kind, 4);
+    assert_eq!(game.drones[0].pos, gate);
+    game.player.yaw = 1.5;
+    game.next_attack = 0.1;
+    let mut hits = 0;
+    let mut warnings = 0;
+    for _ in 0..120 {
+        game.step(Input {
+            fire: true,
+            snap: true,
+            ..Input::default()
+        });
+        warnings += usize::from(event(&game, EventKind::Warning));
+        if event(&game, EventKind::Breach) {
+            break;
+        }
+        hits += usize::from(event(&game, EventKind::Hit));
+        assert_eq!(game.drones[0].pos, gate);
+        assert_eq!(game.drones[0].charge, 0.0);
+        assert!(game.locked && game.drones[0].age > 0.0);
+    }
+    assert_eq!(warnings, 1);
+    assert_eq!(hits, 11);
+    for kind in [EventKind::Kill, EventKind::Breach] {
+        assert_eq!(
+            game.events
+                .iter()
+                .filter(|event| event.kind == kind && event.pos == gate)
+                .count(),
+            1
+        );
+    }
+    assert_eq!(game.kills, 1);
+    assert_eq!(game.score, 1100);
+    assert!(game.drones.is_empty());
+    idle(&mut game, 1);
+    assert!(!game.locked);
+    assert!(game.events.is_empty());
 }
 
 #[test]
@@ -386,6 +721,9 @@ fn controller_finishes_every_stage_and_checkpoint() {
             let mut pickups = 0;
             let mut warnings = 0;
             let mut greatest_combo = 0;
+            let mut breaches = 0;
+            let mut powers = [false; 3];
+            let mut empty_ticks = 0;
             let mut previous = game.deck;
             for _ in 0..60 * 360 {
                 let input = game.autopilot();
@@ -400,6 +738,34 @@ fn controller_finishes_every_stage_and_checkpoint() {
                         && game.projectiles.len() < 24
                 );
                 assert!(game.deck == previous || game.deck == previous + 1);
+                if game.locked
+                    && game.phase == Phase::Run
+                    && route::arena(game.deck)
+                    && game.drones.is_empty()
+                {
+                    empty_ticks += 1;
+                    assert!(empty_ticks < 90);
+                } else {
+                    empty_ticks = 0;
+                }
+                let floor = game.floor();
+                let mut runners = 0;
+                for unit in &game.drones {
+                    if unit.kind == 3 {
+                        runners += 1;
+                        assert!((unit.pos.y - floor.center.y - 1.18).abs() < 0.001);
+                        assert!((unit.pos.x - floor.center.x).abs() < floor.width * 0.5);
+                        assert!((unit.pos.z - floor.center.z).abs() < floor.depth * 0.5);
+                    } else if unit.kind == 4 {
+                        assert_eq!(game.drones.len(), 1);
+                        assert_eq!(game.deck % SECTION, 5);
+                    }
+                }
+                assert!(runners <= 2);
+                if event(&game, EventKind::Drop) {
+                    powers[game.pickup_power as usize] = true;
+                }
+                breaches += usize::from(event(&game, EventKind::Breach));
                 previous = game.deck;
                 crossings += usize::from(event(&game, EventKind::Checkpoint));
                 pickups += usize::from(event(&game, EventKind::Pickup));
@@ -421,6 +787,9 @@ fn controller_finishes_every_stage_and_checkpoint() {
             assert_eq!(game.boss.unwrap().hp, 0);
             assert_eq!(game.progress, 1.0);
             assert_eq!(crossings, CHECKPOINTS - 1 - checkpoint);
+            assert_eq!(breaches, CHECKPOINTS - 1 - checkpoint);
+            assert_eq!(game.surge, 2);
+            assert_eq!(powers, [true; 3]);
             assert!(pickups > 0 && warnings > 0);
             if checkpoint == 0 {
                 assert!((220.0..=350.0).contains(&game.time));

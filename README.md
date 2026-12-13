@@ -1,6 +1,17 @@
 # Red Tide · 赤潮突击队
 
-An original first-person arcade campaign for Gizlet OS and the Gizlet browser player. A train unfolds into a mechanical centipede under your feet. Eight stages take you from its roof to a living planet. Move freely, jump between platforms, dodge energy pulses, collect spread shots and carry your combo through each wave.
+An original first-person arcade campaign for Gizlet OS and the Gizlet browser player. A train unfolds into a mechanical centipede under your feet. Eight stages take you from a jungle gorge to a living planet. Move freely, jump between platforms, dodge energy pulses and carry your combo through each wave.
+
+[Play online](https://gizlet.io/play/gizlet.io/idy/red-tide) · [Install on Gizlet OS](https://gizlet.io/idy/red-tide)
+
+![Red Tide](store/cover.png)
+
+## What's new in 1.1
+
+- Destroy the flying supply pod and collect its bouncing badge. S fans out five shots, M fires rapidly and L pierces aligned targets. The emblem, gauntlet and shots share a color.
+- Look for the robot runners' glowing chests. Duck under a pulse or dodge it. Break the gold locks to open armored gates.
+- Each run starts with three lives. A spare life brings you back to the current encounter with a short shield. Running out gives you a checkpoint retry. The original save format and controls are preserved.
+- On the title screen, press Up, Up, Down, Down, Left, Right, Left, Right, B, A. The same sequence toggles the 30-life bonus off. The setting lasts until you quit.
 
 ## Development
 
@@ -37,7 +48,7 @@ The active player profile stores the latest checkpoint, stage records, language,
 ## Source and verification
 
 - `src/game.rs` and `src/game/` implement the 60 Hz simulation, eight routes, boss patterns and controller replay. `src/client.rs` handles input and game state. `src/profile.rs` handles saves.
-- `src/world.rs`, `src/models.rs` and `src/mesh.rs` generate the geometry. `src/scene.rs` draws it and `src/ui.rs` draws the full-resolution interface. Regenerate the bundled font subset with `python tools/typeface.py /path/to/GizletSans-Bold.ttf` after installing FontTools and updating translated text.
+- `src/world.rs`, `src/models.rs`, `src/arcade.rs`, `src/bulkhead.rs` and `src/mesh.rs` generate the geometry. `src/scene.rs` assembles runner poses at load time and draws the scene. `src/ui.rs` draws the full-resolution interface. Regenerate the bundled font subset with `python tools/typeface.py /path/to/GizletSans-Bold.ttf` after installing FontTools and updating translated text.
 - `src/audio.rs` mixes the score and effects. [MUSIC.md](MUSIC.md) explains how to regenerate the audio.
 - [PACKAGING.md](PACKAGING.md) covers build prerequisites, both targets and browser tests. The hosted listing is [gizlet.io/idy/red-tide](https://gizlet.io/idy/red-tide).
 - For desktop frame captures set `RED_TIDE_CAPTURE` to an output directory and run the release build. Use `RED_TIDE_SIZE=640x480` or `1024x768`, `RED_TIDE_LITE=1` for the handheld render budget and `GIZLET_LANG=zh-CN` for Chinese.

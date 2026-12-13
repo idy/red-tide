@@ -34,10 +34,33 @@ impl Game {
                 },
                 |drone| drone.pos,
             );
-            input.fire = target.is_some() || self.boss.is_some_and(|boss| boss.exposed);
-            destination = self.pickups.first().copied().unwrap_or_else(|| {
-                floor.center + Vec3::new((self.time * 1.36).sin() * floor.width * 0.31, 0.0, 1.5)
-            });
+            input.fire = target.is_some_and(|unit| unit.age >= 0.22)
+                || self.boss.is_some_and(|boss| boss.exposed);
+            destination =
+                floor.center + Vec3::new((self.time * 1.36).sin() * floor.width * 0.31, 0.0, 1.5);
+            if let Some(courier) = self.courier {
+                if courier.age > 0.58 {
+                    aim = courier.pos;
+                    input.fire = true;
+                } else if self.deck == 0 {
+                    aim = floor.center - Vec3::Z * 10.0 + Vec3::Y * 2.0;
+                    input.fire = false;
+                }
+            }
+            if self.courier.is_some() || self.bounce.is_some() {
+                destination = floor.center + Vec3::Z * 2.8;
+            }
+            if self.player.grounded
+                && self.projectiles.iter().any(|shot| {
+                    let delta = pos - shot.pos;
+                    let time = delta.dot(shot.vel) / shot.vel.length_squared().max(0.01);
+                    shot.vel.y == 0.0
+                        && (0.0..0.44).contains(&time)
+                        && (delta - shot.vel * time).with_y(0.0).length_squared() < 1.0
+                })
+            {
+                input.duck = true;
+            }
             if let Some(wave) = self.waves.iter().find(|wave| !wave.passed) {
                 if wave.eta < 0.48 {
                     input.duck = wave.high;
@@ -57,6 +80,22 @@ impl Game {
                 7 => 1.76,
                 _ => 1.62,
             };
+            if edge > 5.5 {
+                if let Some(unit) = self
+                    .drones
+                    .iter()
+                    .filter(|drone| drone.pos.z < pos.z - 3.0)
+                    .min_by(|first, second| {
+                        first
+                            .pos
+                            .distance_squared(eye)
+                            .total_cmp(&second.pos.distance_squared(eye))
+                    })
+                {
+                    aim = unit.pos;
+                    input.fire = true;
+                }
+            }
             if self.player.grounded {
                 input.jump = edge < threshold && lined_up && ready;
                 if !input.jump {

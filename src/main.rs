@@ -1,4 +1,6 @@
+mod arcade;
 mod audio;
+mod bulkhead;
 mod client;
 mod game;
 mod mesh;

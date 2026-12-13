@@ -8,6 +8,8 @@ mod combat;
 mod pilot;
 #[path = "game/route.rs"]
 mod route;
+#[path = "game/supply.rs"]
+mod supply;
 #[cfg(test)]
 #[path = "game/tests.rs"]
 mod tests;
@@ -48,9 +50,11 @@ pub enum EventKind {
     Shot,
     Hit,
     Kill,
+    Breach,
     Hurt,
     Jump,
     Land,
+    Drop,
     Pickup,
     Checkpoint,
     Warning,
@@ -68,6 +72,20 @@ pub struct Event {
     pub pos: Vec3,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Power {
+    Spread,
+    Rapid,
+    Laser,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Courier {
+    pub pos: Vec3,
+    pub power: Power,
+    age: f32,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Player {
     pub pos: Vec3,
@@ -78,6 +96,7 @@ pub struct Player {
     pub duck: f32,
     pub hp: i32,
     pub invulnerable: f32,
+    pub power: Power,
     pub spread: f32,
     pub muzzle: f32,
     pub hit_flash: f32,
@@ -85,6 +104,24 @@ pub struct Player {
 }
 
 impl Player {
+    fn new(pos: Vec3) -> Self {
+        Self {
+            pos,
+            vel: Vec3::ZERO,
+            yaw: 0.0,
+            pitch: 0.0,
+            grounded: true,
+            duck: 0.0,
+            hp: 100,
+            invulnerable: 0.0,
+            power: Power::Spread,
+            spread: 0.0,
+            muzzle: 0.0,
+            hit_flash: 0.0,
+            hurt_flash: 0.0,
+        }
+    }
+
     pub fn eye(&self) -> Vec3 {
         self.pos + Vec3::Y * (1.65 - 0.83 * self.duck)
     }
@@ -107,15 +144,17 @@ pub struct Platform {
     pub mark: Option<Vec3>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Drone {
     pub pos: Vec3,
     pub kind: usize,
     pub hp: i32,
     pub flash: f32,
     pub charge: f32,
+    pub gait: f32,
+    pub heading: f32,
+    pub age: f32,
     home: Vec3,
-    age: f32,
     seed: f32,
     cooldown: f32,
     aim: Vec3,
@@ -183,6 +222,8 @@ pub struct Game {
     pub projectiles: Vec<Projectile>,
     pub waves: Vec<Wave>,
     pub stripes: Vec<Stripe>,
+    pub courier: Option<Courier>,
+    pub pickup_power: Power,
     pub pickups: Vec<Vec3>,
     pub tracers: Vec<Tracer>,
     pub events: Vec<Event>,
@@ -195,13 +236,16 @@ pub struct Game {
     route: Vec<Platform>,
     saved_score: u32,
     saved_kills: u32,
+    before_death: Option<(Phase, f32)>,
     encounter: f32,
     open_time: f32,
     squad: usize,
     next_squad: f32,
     pattern: usize,
+    surge: usize,
     next_attack: f32,
     next_pickup: f32,
+    bounce: Option<supply::Bounce>,
     cooldown: u32,
     combo_time: f32,
     turn_speed: f32,
@@ -230,26 +274,15 @@ impl Game {
             score: 0,
             combo: 0,
             kills: 0,
-            player: Player {
-                pos,
-                vel: Vec3::ZERO,
-                yaw: 0.0,
-                pitch: 0.0,
-                grounded: true,
-                duck: 0.0,
-                hp: 100,
-                invulnerable: 0.0,
-                spread: 0.0,
-                muzzle: 0.0,
-                hit_flash: 0.0,
-                hurt_flash: 0.0,
-            },
+            player: Player::new(pos),
             platforms: Vec::with_capacity(6),
             drones: Vec::with_capacity(12),
             boss: None,
             projectiles: Vec::with_capacity(24),
             waves: Vec::with_capacity(4),
             stripes: Vec::with_capacity(6),
+            courier: None,
+            pickup_power: Power::Spread,
             pickups: Vec::with_capacity(3),
             tracers: Vec::with_capacity(6),
             events: Vec::with_capacity(16),
@@ -262,13 +295,16 @@ impl Game {
             route,
             saved_score: 0,
             saved_kills: 0,
+            before_death: None,
             encounter: 0.0,
             open_time: 0.0,
             squad: 0,
             next_squad: 0.0,
             pattern: 0,
+            surge: 0,
             next_attack: 0.0,
             next_pickup: 0.0,
+            bounce: None,
             cooldown: 0,
             combo_time: 0.0,
             turn_speed: 0.0,
@@ -338,6 +374,7 @@ impl Game {
         if self.phase == Phase::Dead {
             return;
         }
+        self.update_supply();
         self.look(input);
         self.move_player(input);
         if self.phase == Phase::Dead {
@@ -347,6 +384,9 @@ impl Game {
         self.direct();
         self.update_drones();
         self.shoot(input.fire);
+        if self.phase == Phase::Run && self.drones.is_empty() {
+            self.next_squad = self.next_squad.min(self.encounter + 0.6);
+        }
         if self.phase != Phase::Clear {
             self.hazards();
         }
@@ -356,6 +396,36 @@ impl Game {
         let mut replay = Self::new(self.stage, self.checkpoint);
         replay.restore_score(self.saved_score, self.saved_kills);
         *self = replay;
+    }
+
+    pub fn revive(&mut self) {
+        if self.phase != Phase::Dead {
+            return;
+        }
+        let Some((phase, time)) = self.before_death.take() else {
+            return;
+        };
+        self.phase = phase;
+        self.phase_time = time;
+        self.projectiles.clear();
+        self.waves.clear();
+        self.stripes.clear();
+        self.tracers.clear();
+        self.events.clear();
+        self.open_time = 0.0;
+        self.cooldown = 0;
+        self.turn_speed = 0.0;
+        self.look_speed = 0.0;
+        self.jump_buffer = 0.0;
+        self.coyote = 0.0;
+        self.hold_edge = true;
+        self.guarded_jump = false;
+        self.missed = false;
+        self.rebuild();
+        self.player = Player {
+            invulnerable: 2.0,
+            ..Player::new(self.floor().center)
+        };
     }
 
     pub fn restore_score(&mut self, score: u32, kills: u32) {
@@ -383,6 +453,7 @@ impl Game {
         self.combo = 0;
         self.emit(EventKind::Hurt, pos);
         if self.player.hp == 0 {
+            self.before_death = Some((self.phase, self.phase_time));
             self.phase = Phase::Dead;
             self.phase_time = 0.0;
             self.emit(EventKind::Death, self.player.pos);
@@ -391,21 +462,6 @@ impl Game {
 
     fn award(&mut self, points: u32) {
         self.score = self.score.saturating_add(points);
-    }
-
-    fn collect(&mut self) {
-        let torso = self.player.pos + Vec3::Y * 0.9;
-        if let Some(index) = self
-            .pickups
-            .iter()
-            .position(|pos| pos.distance_squared(torso) < (PICKUP_RADIUS + 0.65).powi(2))
-        {
-            let pos = self.pickups.swap_remove(index);
-            self.player.spread = (self.player.spread + 7.0).min(12.0);
-            self.player.hp = (self.player.hp + 8).min(100);
-            self.award(150);
-            self.emit(EventKind::Pickup, pos);
-        }
     }
 }
 

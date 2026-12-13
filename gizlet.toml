@@ -1,5 +1,5 @@
 id = "io.gizlet.idy.red-tide"
-version = "1.0.0"
+version = "1.1.0"
 hosted = "gizlet.io/idy/red-tide"
 name = "Red Tide"
 kind = "app"
@@ -9,17 +9,17 @@ subcategories = ["shooter", "action", "arcade"]
 runtime = 1
 license = "Proprietary"
 web_play = true
-description = "The train under your feet is the first boss. Race across eight 3D worlds, slip through waves of energy and tear apart a mechanical swarm in this first-person arcade adventure."
+description = "Storm a jungle express with three lives and a pulse gauntlet. Catch flying power-ups, dodge robot runners and break through armored gates in eight first-person arcade stages. The train is your first boss."
 color = "#D53924"
 icon = "store/icon.png"
 cover = "store/cover.png"
-screenshots = ["store/train.png", "store/city.png", "store/foundry.png", "store/sky.png", "store/pilot.png"]
+screenshots = ["store/supply.png", "store/train.png", "store/gate.png", "store/city.png", "store/foundry.png", "store/sky.png", "store/pilot.png"]
 
 [names]
 zh-CN = "赤潮突击队"
 
 [descriptions]
-zh-CN = "你脚下的列车，就是第一关的首领。穿过八个 3D 战场，在飞驰的车厢间纵身一跃，接住散射强化，迎战整群机械飞虫。在第一人称视角下跳过低波、蹲过高波，把连击带到决战。"
+zh-CN = "三条命，登上穿越丛林瀑布的失控列车。打破飞行货舱，接住五路散射、疾速连发或贯穿光束，迎击机械步兵，轰开装甲闸门。八关第一人称街机冒险，脚下的列车就是第一位首领。"
 
 [about]
 en = "store/about.en.md"

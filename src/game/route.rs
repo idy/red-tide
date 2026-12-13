@@ -81,10 +81,12 @@ pub(super) fn build(stage: usize) -> Vec<Platform> {
         } else {
             (
                 narrow,
-                if stage == 0 {
-                    11.5
-                } else {
+                if lift(stage, index) > 0.0 {
                     7.6 + (index % 3) as f32
+                } else if step == 1 || step == 4 {
+                    21.0
+                } else {
+                    16.5
                 },
             )
         };
@@ -149,6 +151,9 @@ impl Game {
         self.locked = arena(self.deck) || self.plate || riding;
         self.progress = self.deck as f32 / FINAL as f32;
         self.pickups.clear();
+        self.courier = None;
+        self.bounce = None;
+        self.drones.retain(|drone| drone.kind != 3);
         self.waves.clear();
         self.stripes.clear();
         if self.route[self.deck].checkpoint {
@@ -170,7 +175,7 @@ impl Game {
         self.rebuild();
         if arena(self.deck) && self.deck != FINAL {
             self.spawn_squad();
-            self.drop_capsule();
+            self.send_courier();
         } else if self.deck != FINAL {
             if riding {
                 self.passage_attack();
@@ -178,24 +183,13 @@ impl Game {
             if self.deck % SECTION == 4 || self.stage == 0 && self.deck == 1 {
                 self.drop_capsule();
             }
-            if self.deck % SECTION == 1 && self.deck > 1 {
+            if self.deck % SECTION == 1 || self.deck % SECTION == 4 {
                 self.spawn_escort();
             }
+            if !riding {
+                self.spawn_runner();
+            }
         }
-    }
-
-    pub(super) fn drop_capsule(&mut self) {
-        if !self.pickups.is_empty() {
-            return;
-        }
-        let floor = self.floor();
-        let flank = if self.player.pos.x > floor.center.x {
-            -1.0
-        } else {
-            1.0
-        };
-        self.pickups
-            .push(floor.center + Vec3::new(floor.width * 0.31 * flank, 1.0, 0.25));
     }
 
     fn surface(&self, index: usize) -> Platform {
@@ -255,7 +249,7 @@ impl Game {
         surface
     }
 
-    fn rebuild(&mut self) {
+    pub(super) fn rebuild(&mut self) {
         let floor = self.surface(self.deck);
         if !self.platforms.is_empty() {
             let carry = floor.center - self.floor().center;

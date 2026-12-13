@@ -1,6 +1,6 @@
 use crate::{
     audio::{Audio, Cue},
-    game::{EventKind, Game, Input, Phase, DT},
+    game::{EventKind, Game, Input, Phase, Power, DT},
     profile::Profile,
     scene::Motion,
 };
@@ -27,6 +27,9 @@ pub struct Client {
     pub running: bool,
     pub auto_run: bool,
     pub panel_time: f32,
+    pub lives: u8,
+    pub bonus: bool,
+    code_progress: usize,
     audio: Option<Audio>,
     pad: Device,
     previous: u32,
@@ -55,6 +58,9 @@ impl Client {
             running: true,
             auto_run: false,
             panel_time: 0.,
+            lives: 3,
+            bonus: false,
+            code_progress: 0,
             jump: false,
             snap: false,
             pad: Device::new(InputConfig::load()),
@@ -64,6 +70,7 @@ impl Client {
     }
     fn show(&mut self, page: Page) {
         self.cursor = 0;
+        self.code_progress = 0;
         self.panel_time = if page == Page::Title { 1.5 } else { 0. };
         self.page = page;
         self.remaining = 0.;
@@ -86,21 +93,69 @@ impl Client {
         self.profile.kills = game.kills;
         self.profile.store();
     }
+    fn launch(&mut self) {
+        self.lives = if self.bonus { 30 } else { 3 };
+        self.motion = Motion::default();
+        self.auto_run = false;
+        self.show(Page::Play);
+        if self.profile.sound {
+            if let Some(audio) = &mut self.audio {
+                audio.stage_start()
+            }
+        }
+    }
     fn enter(&mut self, stage: usize, resume: bool) {
         self.game = Game::new(stage, if resume { self.profile.checkpoint } else { 0 });
         if resume {
             self.game
                 .restore_score(self.profile.score, self.profile.kills);
         }
-        self.motion = Motion::default();
-        self.auto_run = false;
         self.save();
-        self.show(Page::Play);
+        self.launch();
     }
     fn retry(&mut self) {
         self.game.retry();
-        self.motion = Motion::default();
-        self.show(Page::Play);
+        self.launch();
+    }
+    fn title_sequence(&mut self, pressed: u32) -> bool {
+        let pattern = [Up, Up, Down, Down, Left, Right, Left, Right, B, A];
+        if pressed == 0 {
+            return false;
+        }
+        if pressed == pattern[self.code_progress].bit() {
+            self.code_progress += 1;
+        } else {
+            self.code_progress = if pressed == Up.bit() {
+                if self.code_progress == 2 {
+                    2
+                } else {
+                    1
+                }
+            } else {
+                0
+            };
+        }
+        if self.code_progress != pattern.len() {
+            return false;
+        }
+        self.bonus = !self.bonus;
+        self.cursor = 0;
+        self.code_progress = 0;
+        self.panel_time = 1.5;
+        self.cue(if self.bonus { Cue::Revive } else { Cue::Select });
+        true
+    }
+    fn finish_encounter(&mut self) {
+        if self.game.phase == Phase::Dead && self.lives > 1 {
+            self.lives -= 1;
+            self.game.revive();
+            self.motion.revive();
+            self.cue(Cue::Revive);
+            self.jump = false;
+            self.snap = false;
+        } else {
+            self.show(Page::Result)
+        }
     }
     fn events(&mut self) {
         for index in 0..self.game.events.len() {
@@ -108,7 +163,19 @@ impl Client {
             self.motion.effect(event.kind, event.pos);
             use EventKind::*;
             let cue = match event.kind {
-                Shot => Cue::Shot,
+                Shot => {
+                    if self.game.player.spread <= 0. {
+                        Cue::Shot
+                    } else {
+                        match self.game.player.power {
+                            Power::Spread => Cue::Spread,
+                            Power::Rapid => Cue::Rapid,
+                            Power::Laser => Cue::Laser,
+                        }
+                    }
+                }
+                Drop => Cue::Drop,
+                Breach => Cue::Rise,
                 Hit | BossHit => Cue::Hit,
                 Kill => Cue::Blast,
                 Hurt => Cue::Hurt,
@@ -117,6 +184,7 @@ impl Client {
                 Warning => Cue::Warning,
                 Wave => Cue::Dash,
                 Rise => Cue::Rise,
+                Death if self.lives > 1 => Cue::Blast,
                 Death => Cue::Lost,
                 Checkpoint => {
                     if self.page != Page::Demo {
@@ -203,6 +271,9 @@ impl Client {
             }
             return;
         }
+        if self.page == Page::Title && self.title_sequence(pressed) {
+            return;
+        }
         if self.page == Page::Demo {
             if tap(B)
                 || tap(Start)
@@ -264,7 +335,7 @@ impl Client {
                 self.events();
                 if matches!(self.game.phase, Phase::Dead | Phase::Clear) {
                     if self.game.phase_time > 0.68 {
-                        self.show(Page::Result)
+                        self.finish_encounter()
                     }
                     break;
                 }
@@ -318,6 +389,7 @@ impl Client {
                     self.show(Page::Title)
                 } else if tap(X) {
                     self.game = Game::new(self.choice, crate::game::CHECKPOINTS - 1);
+                    self.lives = 1;
                     self.motion = Motion::default();
                     self.auto_run = false;
                     self.show(Page::Demo);
@@ -378,6 +450,49 @@ mod tests {
         let mut state = Frame::default();
         state.presses[key as usize] = true;
         state
+    }
+    #[test]
+    fn extra_credits_require_an_exact_title_sequence() {
+        let mut client = Client::new(true);
+        for key in [Up, Down, Up, Left, Left, B] {
+            client.update(tap(key), DT, true);
+            client.update(Frame::default(), DT, true);
+        }
+        assert!(!client.bonus);
+        for key in [Up, Up, Down, Down, Left, Right, Left, Right, B, A] {
+            client.update(tap(key), DT, true);
+            client.update(Frame::default(), DT, true);
+        }
+        assert!(client.bonus);
+        assert_eq!(client.page, Page::Title);
+        client.launch();
+        assert_eq!(client.lives, 30);
+    }
+    #[test]
+    fn fatalities_spend_one_credit_and_only_then_offer_continue() {
+        let mut client = Client::new(true);
+        client.launch();
+        for expected in [2, 1, 0] {
+            client.game.player.hp = 1;
+            for _ in 0..60 * 30 {
+                client.game.step(Input::default());
+                if client.game.phase == Phase::Dead {
+                    break;
+                }
+            }
+            assert_eq!(client.game.phase, Phase::Dead);
+            client.finish_encounter();
+            if expected == 0 {
+                break;
+            }
+            assert_eq!(client.lives, expected);
+            assert_eq!(client.page, Page::Play);
+            assert!(client.game.player.hp > 0);
+        }
+        assert_eq!(client.page, Page::Result);
+        client.update(tap(A), DT, true);
+        assert_eq!(client.page, Page::Play);
+        assert_eq!(client.lives, 3);
     }
     #[test]
     fn boss_exhibition_protects_campaign() {

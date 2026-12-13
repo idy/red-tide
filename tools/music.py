@@ -127,6 +127,12 @@ class Arrangement:
         if name in ("mine", "train", "foundry") and section in "ARa":
             for step in {"train": (2, 3, 10, 11), "mine": (0, 3, 6, 11, 14), "foundry": (0, 8)}[name]:
                 self.strike(step, "rail", 0.16 if step % 2 == 0 else 0.09)
+        if name == "train" and section in "ARa" and not fill:
+            for step, kind in ((3, "tom1"), (6, "tom2"), (11, "tom1")):
+                self.strike(step + 0.03, kind, 0.32 if bar % 2 else 0.21)
+            if bar in (1, 5):
+                for step, kind in enumerate(("tom1", "tom2", "tom3")):
+                    self.strike(14 + step * 2 / 3, kind, 0.4)
 
     def band(self, section, bar, chord):
         song = self.song
@@ -147,10 +153,19 @@ class Arrangement:
                 for step, mark in enumerate(song.riff):
                     if mark == "." or (bar == 7 and step >= 10):
                         continue
-                    sustain = mark == "X" and (section == "R" or step % 8 == 0)
+                    hero = song.name in ("title", "train")
+                    sustain = mark == "X" and (section == "R" or step % 8 == 0 or hero and step == 7)
                     offset = 7 if section == "R" and (step in (6, 11, 14) or step == 8 and bar % 2) else 0
+                    length = 1.72 if sustain else 0.85
+                    gain = 0.31 if mark == "X" else 0.23
+                    if hero:
+                        if sustain and section != "R":
+                            length = 2.55 if step == 7 else 1.85
+                        if section != "R" and step in (10, 14) and chord == "1":
+                            offset = -2 if step == 10 else 3
+                        gain *= 1.35
                     self.play(self.strings, step, "drive" if sustain else "mute",
-                              guitar + offset, 1.72 if sustain else 0.85, 0.31 if mark == "X" else 0.23)
+                              guitar + offset, length, gain)
         bass_pattern = (0, 6, 8, 12) if sparse else range(0, 16, 2)
         for step in bass_pattern:
             offset = 0
@@ -201,7 +216,14 @@ class Arrangement:
             note = song.tonic + NOTES[degree]
             slide = -2 if length >= 4 and step % 4 == 0 else 0
             duration = length - 0.18
-            self.play(self.lead, step, instrument, note, duration, 0.345 if length >= 3 else 0.32, slide)
+            if song.name in ("title", "train") and section == "A":
+                self.play(self.lead, step, "chip", note, duration - 0.12, 0.46 if length >= 3 else 0.4)
+                if length >= 3:
+                    self.play(self.lead, step + 0.04, instrument, note - 12, duration, 0.23, slide)
+                if bar in (1, 3, 5, 7) and length >= 3:
+                    self.play(self.lead, step + 0.06, "pulse", song.tonic + harmony(degree), duration, 0.17)
+            else:
+                self.play(self.lead, step, instrument, note, duration, 0.345 if length >= 3 else 0.32, slide)
             if section == "h" or (section == "B" and length >= 4) or (section == "a" and bar % 2):
                 lower = song.tonic + harmony(degree)
                 self.play(self.lead, step + 0.07, "reed", lower, duration, 0.155)

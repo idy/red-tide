@@ -1,6 +1,6 @@
 use crate::{
     client::{Client, Page},
-    game::Phase,
+    game::{Phase, Power},
     scene::{pt, rect, tint, FIRE, GOLD, ICE, NAVY, PAPER},
 };
 use glam::{vec2, Vec2};
@@ -29,8 +29,8 @@ const BOSSES: [(&str, &str); 8] = [
 ];
 const BRIEF: [(&str, &str); 8] = [
     (
-        "清掉飞虫，冲到车顶边缘再起跳。",
-        "Clear the swarm. Jump at the edge.",
+        "瞄准空中货舱，接住掉落的强化！",
+        "Pop the carrier. Catch the power-up!",
     ),
     (
         "水位在涨，沿着招牌向上跳！",
@@ -227,12 +227,16 @@ impl Ui {
         self.slant(vec2(-84., 0.), left + size + 65., height, 71., NAVY, 239);
         self.slant(vec2(left + size - 15., 0.), 5., height, 71., RED, 255);
         self.left(
-            "GIZLET   /   ARCADE     01",
+            if client.bonus {
+                self.tr("1P    /    30 命模式", "1P    /    30 LIVES")
+            } else {
+                "1P    /    GIZLET  ARCADE"
+            },
             left,
             top + 29.,
             15.,
             size,
-            ICE,
+            if client.bonus { GOLD } else { ICE },
         );
         let logo = if self.zh {
             ["赤潮", "突击队"]
@@ -415,8 +419,13 @@ impl Ui {
             ),
             (
                 "R1",
-                "按住连射，拾取青色胶囊获得散射",
-                "Hold to fire. Cyan capsules add spread",
+                "按住连射，击破飞行货舱并接住强化",
+                "Fire and burst the flying supply pod",
+            ),
+            (
+                "S  /  M  /  L",
+                "五路散射、疾速连发、贯穿光束",
+                "Five-way, rapid fire, piercing beam",
             ),
             (
                 "A",
@@ -443,10 +452,15 @@ impl Ui {
                 "暂停、重试、设置声音和震动",
                 "Pause, retry, change sound and impact",
             ),
+            (
+                "1P",
+                "三条命，用完后可从检查点重试",
+                "Three lives, then retry the checkpoint",
+            ),
         ];
         for (index, (key, zh, en)) in items.iter().enumerate() {
-            let row = top + 88. + index as f32 * 42.;
-            self.panel(left, row + 34., 568., 1., FAINT, 58);
+            let row = top + 80. + index as f32 * 35.;
+            self.panel(left, row + 29., 568., 1., FAINT, 58);
             self.left(key, left + 2., row, 19., 145., ICE);
             self.left(self.tr(zh, en), left + 165., row, 19., 405., PAPER);
         }
@@ -621,6 +635,83 @@ impl Ui {
         }
     }
 
+    fn life(&self, left: f32, top: f32, active: bool) {
+        let faded = 0x35445c;
+        for (across, down, wide, high, color) in [
+            (2., 0., 6., 1., PAPER),
+            (1., 1., 8., 2., PAPER),
+            (0., 3., 10., 3., RED),
+            (2., 3., 7., 3., NAVY),
+            (3., 3., 5., 1., ICE),
+            (6., 4., 2., 1., 0x158aa8),
+            (2., 6., 6., 1., PAPER),
+            (3., 7., 4., 1., RED),
+            (0., 7., 2., 1., RED),
+        ] {
+            self.panel(
+                left + across * 2.,
+                top + down * 2.,
+                wide * 2.,
+                high * 2.,
+                if active { color } else { faded },
+                255,
+            );
+        }
+    }
+    fn power_name(&self, power: Power) -> &'static str {
+        match power {
+            Power::Spread => self.tr("五路散射", "SPREAD"),
+            Power::Rapid => self.tr("疾速连发", "RAPID"),
+            Power::Laser => self.tr("贯穿光束", "LASER"),
+        }
+    }
+    fn power_hud(&self, client: &Client) {
+        let player = client.game.player;
+        let top = self.height - 58.;
+        let left = self.width - 162.;
+        self.slant(vec2(left, top), 174., 44., 12., NAVY, 237);
+        let active = player.spread > 0.;
+        let color = if active { player.power.color() } else { PAPER };
+        let symbol = if active {
+            match player.power {
+                Power::Spread => "S",
+                Power::Rapid => "M",
+                Power::Laser => "L",
+            }
+        } else {
+            "P"
+        };
+        self.slant(vec2(left + 14., top + 6.), 34., 32., 6., color, 255);
+        self.text(symbol, vec2(left + 34., top + 5.), 28., 22., 0.5, NAVY);
+        if active {
+            self.left(
+                self.power_name(player.power),
+                left + 64.,
+                top + 3.,
+                19.,
+                90.,
+                color,
+            );
+            self.panel(left + 64., top + 29., 82., 6., 0x39425b, 255);
+            self.panel(
+                left + 64.,
+                top + 29.,
+                82. * (player.spread / 7.).min(1.),
+                6.,
+                color,
+                255,
+            );
+        } else {
+            self.left(
+                self.tr("R1  连射", "R1  FIRE"),
+                left + 63.,
+                top + 11.,
+                20.,
+                87.,
+                PAPER,
+            );
+        }
+    }
     fn hud(&self, client: &Client) {
         let game = &client.game;
         let pilot = &game.player;
@@ -636,7 +727,7 @@ impl Ui {
             }
         }
         self.slant(vec2(-10., 12.), 216., 36., 11., NAVY, 235);
-        self.left("HP", 13., 18., 20., 30., PAPER);
+        self.left("1P", 13., 18., 20., 30., GOLD);
         let bars = pilot.hp.clamp(0, 100) as f32 / 10.;
         for index in 0..10 {
             let left = 51. + index as f32 * 14.;
@@ -651,6 +742,15 @@ impl Ui {
                     if bars > 3. { ICE } else { FIRE },
                     255,
                 )
+            }
+        }
+        self.slant(vec2(-10., 49.), 112., 24., 8., NAVY, 232);
+        if client.bonus && client.page == Page::Play {
+            self.life(13., 53., true);
+            self.left(&format!("x {:02}", client.lives), 46., 50., 18., 51., GOLD);
+        } else {
+            for index in 0..3 {
+                self.life(13. + index as f32 * 28., 53., index < client.lives);
             }
         }
         self.slant(vec2(width - 186., 12.), 200., 36., 11., NAVY, 235);
@@ -697,77 +797,64 @@ impl Ui {
         }
         self.panel(middle.x - 1.5, middle.y - 1.5, 3., 3., PAPER, 240);
         let bottom = height - 58.;
-        self.slant(vec2(-16., bottom), 267., 44., 12., NAVY, 236);
-        if let Some(boss) = game.boss {
-            self.left(
-                self.pair(BOSSES[game.stage]),
-                15.,
-                bottom + 2.,
-                20.,
-                165.,
-                PAPER,
-            );
-            self.right("BOSS", 234., bottom + 4., 17., 57., RED);
-            self.panel(14., bottom + 28., 218., 8., 0x343f55, 255);
-            self.panel(
-                14.,
-                bottom + 28.,
-                218. * (boss.hp as f32 / boss.max_hp as f32).clamp(0., 1.),
-                8.,
-                FIRE,
-                255,
-            );
-        } else {
-            self.left(
-                &format!("{:02}    {}", game.stage + 1, self.pair(STAGES[game.stage])),
-                14.,
-                bottom + 2.,
-                20.,
-                214.,
-                PAPER,
-            );
-            self.panel(14., bottom + 28., 218., 6., 0x343f55, 255);
-            self.panel(
-                14.,
-                bottom + 28.,
-                218. * game.progress.max(0.012),
-                6.,
-                ICE,
-                255,
-            );
-            for index in 1..4 {
-                self.panel(14. + index as f32 * 54.5, bottom + 26., 3., 10., PAPER, 254)
+        let title_visible = game.phase == Phase::Run && game.time < 1.55 && game.deck == 0;
+        if !title_visible {
+            self.slant(vec2(-16., bottom), 267., 44., 12., NAVY, 236);
+            if let Some(boss) = game.boss {
+                self.left(
+                    self.pair(BOSSES[game.stage]),
+                    15.,
+                    bottom + 2.,
+                    20.,
+                    165.,
+                    PAPER,
+                );
+                self.right("BOSS", 234., bottom + 4., 17., 57., RED);
+                self.panel(14., bottom + 28., 218., 8., 0x343f55, 255);
+                self.panel(
+                    14.,
+                    bottom + 28.,
+                    218. * (boss.hp as f32 / boss.max_hp as f32).clamp(0., 1.),
+                    8.,
+                    FIRE,
+                    255,
+                );
+            } else {
+                self.left(
+                    &format!("{:02}    {}", game.stage + 1, self.pair(STAGES[game.stage])),
+                    14.,
+                    bottom + 2.,
+                    20.,
+                    214.,
+                    PAPER,
+                );
+                self.panel(14., bottom + 28., 218., 6., 0x343f55, 255);
+                self.panel(
+                    14.,
+                    bottom + 28.,
+                    218. * game.progress.max(0.012),
+                    6.,
+                    ICE,
+                    255,
+                );
+                for index in 1..4 {
+                    self.panel(14. + index as f32 * 54.5, bottom + 26., 3., 10., PAPER, 254)
+                }
             }
         }
-        self.slant(vec2(width - 144., height - 48.), 156., 34., 9., NAVY, 238);
-        if pilot.spread > 0. {
-            self.right(
-                &format!("{}  {:.1}", self.tr("散射", "SPREAD"), pilot.spread),
-                width - 12.,
-                height - 42.,
-                19.,
-                119.,
-                ICE,
-            );
-        } else {
-            self.right(
-                self.tr("R1   连射", "R1   FIRE"),
-                width - 16.,
-                height - 43.,
-                20.,
-                112.,
-                PAPER,
-            );
-        }
+        self.power_hud(client);
         if client.auto_run {
-            self.left("AUTO", 16., 54., 16., 85., GOLD)
+            self.slant(vec2(104., 49.), 63., 24., 8., NAVY, 225);
+            self.left("AUTO", 116., 52., 16., 44., GOLD)
         }
         let wave = game
             .waves
             .iter()
             .filter(|wave| wave.eta > 0.)
             .min_by(|first, second| first.eta.total_cmp(&second.eta));
-        if let Some(wave) = wave {
+        if game.phase == Phase::Dead && client.lives > 1 {
+            self.center_badge(self.tr("重新空降", "DROPPING IN"), GOLD);
+        } else if let Some(wave) = wave {
             let urgent = wave.eta < 0.62;
             self.slant(
                 vec2(middle.x - 93., 69.),
@@ -802,33 +889,65 @@ impl Ui {
                 self.tr("横移避开红线", "STRAFE OUT")
             };
             self.center_badge(prompt, GOLD);
+        } else if motion.restored > 0. {
+            self.center_badge(self.tr("复活   ·   短暂无敌", "BACK IN  /  SHIELD"), ICE);
         } else if motion.checkpoint > 0. {
             self.center_badge(self.tr("检查点已保存", "CHECKPOINT SAVED"), ICE);
-        } else if motion.picked > 0. {
-            self.center_badge(
-                if game.plate || game.stage == 4 && pilot.spread <= 0. {
-                    self.tr("重力已翻转", "GRAVITY SHIFT")
-                } else {
-                    self.tr("散射强化", "SPREAD ONLINE")
-                },
-                ICE,
-            );
-        } else if game.phase == Phase::Run && !game.locked && pilot.grounded {
-            self.center_badge(self.tr("前进 + A   跳向圆环", "FORWARD + A    LEAP"), ICE);
+        } else if motion.supply > 0. && !game.pickups.is_empty() {
+            self.center_badge(self.tr("接住强化", "CATCH IT!"), game.pickup_power.color());
+        } else if motion.picked > 0. && pilot.spread > 0. {
+            self.center_badge(self.power_name(pilot.power), pilot.power.color());
+        } else if game.drones.iter().any(|unit| unit.kind == 4) {
+            self.center_badge(self.tr("击破闸门核心", "BREAK THE LOCK"), GOLD);
         } else if game.plate {
             self.center_badge(self.tr("踩亮金色圆环", "FIND THE GOLD PAD"), GOLD);
+        } else if game.phase == Phase::Run && !game.locked && pilot.grounded {
+            self.center_badge(self.tr("前进 + A   跳向圆环", "FORWARD + A    LEAP"), ICE);
+        } else if let Some(flight) = game.courier {
+            self.center_badge(
+                self.tr("R1  击破货舱", "R1  POP THE POD"),
+                flight.power.color(),
+            );
         } else if game.time < 3.5 && game.deck == 0 {
             self.center_badge(
                 self.tr("Y  索敌     R1  连射", "Y  TARGET     R1  FIRE"),
                 PAPER,
             );
         }
-        if game.phase == Phase::Run && game.time < 4.5 && game.deck == 0 {
+        if title_visible {
+            let row = height - 58.;
+            let offset = (0.19 - game.time).max(0.) * 1300.;
+            self.slant(vec2(-12. - offset, row), 326., 40., 12., NAVY, 236);
+            self.slant(vec2(2. - offset, row), 110., 40., 12., RED, 255);
+            self.left(
+                &format!("STAGE {:02}", game.stage + 1),
+                18. - offset,
+                row + 7.,
+                21.,
+                88.,
+                PAPER,
+            );
+            self.left(
+                self.pair(STAGES[game.stage]),
+                132. - offset,
+                row + 4.,
+                25.,
+                172.,
+                PAPER,
+            );
+        } else if game.phase == Phase::Run && game.time < 4.5 && game.deck == 0 {
             let row = height - 98.;
             self.slant(vec2(-10., row), 368., 29., 10., NAVY, 218);
             self.left(self.tr("岚", "LAN"), 12., row + 4., 16., 39., GOLD);
             self.left(
-                self.pair(BRIEF[game.stage]),
+                if game.stage == 0 && pilot.spread > 0. {
+                    self.tr(
+                        "火力全开！冲到车顶边缘再起跳。",
+                        "Full power! Jump at the roof edge.",
+                    )
+                } else {
+                    self.pair(BRIEF[game.stage])
+                },
                 56.,
                 row + 4.,
                 17.,

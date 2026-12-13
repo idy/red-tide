@@ -46,6 +46,15 @@ def tone(samples, cutoff, level=0.48):
     return filtered * level / max(0.00001, np.std(filtered))
 
 
+def chip(time, angle, hertz):
+    width = np.select([time < 0.019, time < 0.092], [0.125, 0.25], default=0.375)
+    harmonics = min(18, int(12500 / hertz))
+    pulse = sum(np.sin(np.pi * width * partial) * np.cos(angle * partial) / partial
+                for partial in range(1, harmonics + 1))
+    volume = np.select([time < 0.021, time < 0.086, time < 0.19], [1.24, 0.94, 0.8], default=0.7)
+    return tone(pulse, 6100) * volume * shape(time, 0.0015, 0.021)
+
+
 @lru_cache(maxsize=512)
 def voice(kind, note, duration, slide=0):
     tail = {"wash": 0.16, "bell": 0.11, "pick": 0.045, "bass": 0.009}.get(kind, 0.032)
@@ -89,6 +98,8 @@ def voice(kind, note, duration, slide=0):
         return sound * shape(time, 0.002, tail) * np.exp(-time * rate)
 
     angle = phase(hertz * 2 ** ((bend + 0.18 * vibrato) / 12))
+    if kind == "chip":
+        return chip(time, angle, hertz)
     attack = np.exp(-time * 16)
     if kind == "flare":
         modulation = (0.38 + 0.74 * attack) * np.sin(angle * 2)

@@ -8,11 +8,23 @@ enum Attack {
     Ring,
     Press,
     Volley,
+    TwinVolley,
     Swarm,
     Breach,
 }
 
 use Attack::*;
+
+const SURGES: [[Attack; 2]; 8] = [
+    [High, Low],
+    [Low, Ring],
+    [Ring, Ring],
+    [Press, Lane],
+    [Volley, TwinVolley],
+    [Press, Press],
+    [Swarm, Low],
+    [High, Ring],
+];
 
 const PATTERNS: [[Attack; 10]; 8] = [
     [Low, High, Lane, Low, Lane, High, Low, Low, High, Lane],
@@ -44,16 +56,31 @@ impl Game {
                 if !self.locked || !route::arena(self.deck) {
                     return;
                 }
-                if self.squad == 3 && self.drones.is_empty() {
+                let squads = if self.deck == 0 {
+                    3
+                } else if self.deck % SECTION == 3 {
+                    4
+                } else {
+                    5
+                };
+                if self.squad == squads && self.drones.is_empty() {
                     self.locked = false;
+                    self.courier = None;
                     self.player.hp = (self.player.hp + 12).min(100);
                     self.stripes.clear();
                     self.waves.clear();
                     self.projectiles.clear();
                     return;
                 }
-                if self.squad < 3 && self.encounter >= self.next_squad && self.drones.len() < 6 {
-                    self.spawn_squad();
+                if self.squad < squads && self.encounter >= self.next_squad && self.drones.len() < 5
+                {
+                    if self.deck % SECTION == 5 && self.squad + 1 == squads {
+                        if self.drones.is_empty() {
+                            self.spawn_barrier();
+                        }
+                    } else {
+                        self.spawn_squad();
+                    }
                 }
                 if self.encounter >= self.next_attack {
                     let attack = if self.stage == 0 && self.deck < SECTION
@@ -87,20 +114,30 @@ impl Game {
                 if self.phase_time >= self.next_attack {
                     let boss = self.boss.unwrap();
                     let pressure = 1.0 - boss.hp as f32 / boss.max_hp as f32;
-                    let attack = if self.stage == 3 && self.pattern % 3 == 2 {
+                    let pair = SURGES[self.stage];
+                    let can_start = self.stage != 3 || self.pattern.is_multiple_of(3);
+                    let attack = if pressure >= 0.5 && self.surge == 0 && can_start {
+                        self.surge = 1;
+                        pair[0]
+                    } else if self.surge == 1 {
+                        self.surge = 2;
+                        pair[1]
+                    } else if self.stage == 3 && self.pattern % 3 == 2 {
                         Breach
                     } else {
                         PATTERNS[self.stage][self.pattern % 10]
                     };
                     self.launch(attack);
-                    self.next_attack = if self.stage == 3 {
+                    self.next_attack = if self.surge == 1 {
+                        self.phase_time + 1.94 - self.stage as f32 * 0.05
+                    } else if self.stage == 3 {
                         0.65 + self.pattern as f32 * 2.3
                     } else {
                         self.phase_time + 2.87 - 0.075 * self.stage as f32 - 0.52 * pressure
                     };
                 }
                 if self.phase_time >= self.next_pickup {
-                    self.drop_capsule();
+                    self.send_courier();
                     self.next_pickup = self.phase_time + 10.2;
                 }
             }
@@ -259,11 +296,17 @@ impl Game {
                 stripe(center.x, player.z, floor.width, 4.15);
                 self.emit(EventKind::Warning, player);
             }
-            Volley => {
-                let pos = self
-                    .boss
-                    .filter(|boss| boss.exposed)
-                    .map_or(center - Vec3::Z * 18.0 + Vec3::Y * 3.5, |boss| boss.pos);
+            Volley | TwinVolley => {
+                let pos = self.boss.filter(|boss| boss.exposed).map_or(
+                    center - Vec3::Z * 18.0 + Vec3::Y * 3.5,
+                    |boss| {
+                        if matches!(attack, TwinVolley) {
+                            boss.twin.unwrap_or(boss.pos)
+                        } else {
+                            boss.pos
+                        }
+                    },
+                );
                 for offset in [-3.2, 0.0, 3.2] {
                     let target = player + Vec3::new(offset, 0.95, 0.0);
                     self.projectiles.push(Projectile {
@@ -321,11 +364,14 @@ impl Game {
             wave.pos.z < floor.center.z + floor.depth * 0.5 + 1.0
         });
         let height = 1.53 - self.player.duck * 0.77;
+        let forward = self.player.forward();
         self.projectiles.retain_mut(|shot| {
             shot.pos += shot.vel * DT;
             let closest = player + Vec3::Y * (shot.pos.y - player.y).clamp(0.35, height);
             if shot.pos.distance_squared(closest) <= (0.35 + shot.radius).powi(2) {
-                danger = Some(shot.pos);
+                if shot.vel.normalize_or_zero().dot(forward) < -0.82 {
+                    danger = Some(shot.pos);
+                }
                 return false;
             }
             shot.pos.distance_squared(player) < 42.0 * 42.0 && shot.pos.y > floor.center.y - 2.0

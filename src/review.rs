@@ -58,14 +58,57 @@ impl Review {
                     shot(app, name);
                 }
                 app.client.page = Page::Play;
-                for tick in 0..400 {
+                for tick in 0..90 {
+                    app.client.game.step(game::Input::default());
+                    app.client.motion.tick(game::DT);
+                    if [16, 35, 48, 63, 83].contains(&tick) {
+                        shot(app, &format!("opening-{tick}"))
+                    }
+                }
+                app.client.game = Game::new(0, 0);
+                app.client.motion = scene::Motion::default();
+                let mut upgrades = [false; 3];
+                let mut shutter = false;
+                let mut breach = None;
+                for tick in 0..60 * 100 {
                     let game = &mut app.client.game;
                     game.step(game.autopilot());
                     app.client.motion.tick(game::DT);
                     for event in &game.events {
                         app.client.motion.effect(event.kind, event.pos);
+                        if event.kind == game::EventKind::Breach && breach.is_none() {
+                            breach = Some(tick)
+                        }
                     }
-                    if [49, 88, 181, 242, 368].contains(&tick) {
+                    let stage_gate = game
+                        .drones
+                        .iter()
+                        .any(|unit| unit.kind == 4 && unit.age > 0.48);
+                    let power = game.player.power;
+                    let upgrade = game.player.spread > 0.
+                        && game.player.muzzle > 0.75
+                        && !game.drones.is_empty();
+                    if stage_gate && !shutter {
+                        shot(app, "gate");
+                        shutter = true;
+                    }
+                    if upgrade && !upgrades[power as usize] {
+                        shot(app, &format!("power-{power:?}"));
+                        upgrades[power as usize] = true;
+                    }
+                    if let Some(broken) = breach {
+                        if tick == broken + 17 {
+                            shot(app, "breach")
+                        }
+                        if tick > broken + 18 && upgrades.iter().all(|taken| *taken) {
+                            break;
+                        }
+                    }
+                    if [
+                        35, 49, 62, 77, 88, 99, 110, 132, 160, 181, 213, 242, 306, 368,
+                    ]
+                    .contains(&tick)
+                    {
                         shot(app, &format!("fight-{tick}"))
                     }
                 }
@@ -218,20 +261,37 @@ unsafe fn record(app: &mut App, directory: PathBuf) -> std::io::Result<()> {
         frame_index += 1;
     }
     let segments = [
-        (0, 0, 0, 17, "train"),
-        (0, 4, 0, 10, "boss"),
-        (1, 0, 9, 7, "city"),
-        (2, 0, 9, 7, "elevator"),
-        (3, 4, 2, 6, "mine"),
-        (4, 4, 4, 6, "lab"),
-        (5, 0, 8, 7, "foundry"),
-        (6, 0, 9, 7, "fleet"),
-        (7, 4, 0, 9, "boss"),
+        (0, 0, 0, 15, "train"),
+        (0, 0, 1, 7, "train"),
+        (0, 4, 0, 9, "boss"),
+        (1, 1, 0, 6, "city"),
+        (2, 2, 0, 6, "elevator"),
+        (3, 4, 2, 5, "mine"),
+        (4, 4, 4, 5, "lab"),
+        (5, 0, 9, 6, "foundry"),
+        (6, 0, 9, 6, "fleet"),
+        (7, 4, 0, 8, "boss"),
     ];
     for (stage, checkpoint, offset, seconds, music) in segments {
         let final_stage = stage == 7;
         let mut skip = offset * 60;
-        if final_stage {
+        if stage == 0 && offset == 1 {
+            let mut trial = Game::new(0, 0);
+            let mut frames = 0;
+            while frames < 90 * 60 {
+                trial.step(trial.autopilot());
+                frames += 1;
+                if trial
+                    .events
+                    .iter()
+                    .any(|event| event.kind == game::EventKind::Breach)
+                {
+                    break;
+                }
+            }
+            assert!(frames < 90 * 60);
+            skip = frames - 4 * 60;
+        } else if final_stage {
             let mut trial = Game::new(stage, checkpoint);
             let mut frames = 0;
             while trial.phase != game::Phase::Clear && frames < 120 * 60 {
@@ -246,7 +306,7 @@ unsafe fn record(app: &mut App, directory: PathBuf) -> std::io::Result<()> {
         app.client.game = Game::new(stage, checkpoint);
         writeln!(events, "{frame_index} TRACK:{music}")?;
         if frame_index == 210 {
-            writeln!(events, "{frame_index} Confirm")?;
+            writeln!(events, "{frame_index} StageStart")?;
         }
         for tick in 0..skip + seconds * 60 + if final_stage { 186 } else { 0 } {
             let game = &mut app.client.game;
@@ -254,7 +314,11 @@ unsafe fn record(app: &mut App, directory: PathBuf) -> std::io::Result<()> {
             game.step(game.autopilot());
             for event in &game.events {
                 if tick >= skip {
-                    writeln!(events, "{frame_index} {:?}", event.kind)?;
+                    if event.kind == game::EventKind::Shot && game.player.spread > 0. {
+                        writeln!(events, "{frame_index} {:?}", game.player.power)?;
+                    } else {
+                        writeln!(events, "{frame_index} {:?}", event.kind)?;
+                    }
                 }
                 app.client.motion.effect(event.kind, event.pos);
             }

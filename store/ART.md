@@ -1,6 +1,6 @@
 # Red Tide store and title art
 
-The train's headlamp links the [cover](cover.png) and [icon](icon.png). The icon shows the locomotive head-on. On the cover the train faces the pilot as its carriages lift off the track.
+The train's headlamp links the [cover](cover.png) and [icon](icon.png). The icon shows the locomotive head-on. On the v1.1 cover, Lan turns to face the train as its carriages lift off a viaduct above a jungle gorge. The waterfall separates the two silhouettes, keeping both readable on a handheld.
 
 ## Source and distribution
 
@@ -10,7 +10,7 @@ These are first-party assets for idy's public Red Tide listing and game packages
 
 | Asset | Original generation | Store PNG | Review size |
 | --- | --- | --- | --- |
-| [Cover](cover.png) | [1672 × 941](source/cover-master.png) | 1920 × 1080 | 640 × 360 |
+| [Jungle cover](cover.png) | [1672 × 941](source/jungle-master.png) | 1920 × 1080 | 640 × 360 |
 | [Icon](icon.png) | [1254 × 1254](source/icon-master.png) | 512 × 512 | 64 × 64 |
 
 ## Export
@@ -18,14 +18,14 @@ These are first-party assets for idy's public Red Tide listing and game packages
 Run these commands from `store/` with ImageMagick 7. They use the original PNGs with their generation metadata. The cover is scaled up and center-cropped to exactly 16:9. Both store exports use opaque RGB and leave corner rounding to Gizlet. The [in-game title image](../assets/intro.png) preserves the final cover composition at 1280 × 720. The lossless PNG works on builds of raylib with JPEG disabled.
 
 ```sh
-magick source/cover-master.png -filter Lanczos -resize '1920x1080^' -gravity Center -extent 1920x1080 -strip -define png:color-type=2 cover.png
+magick source/jungle-master.png -filter Lanczos -resize '1920x1080^' -gravity Center -extent 1920x1080 -strip -define png:color-type=2 cover.png
 magick source/icon-master.png -filter Lanczos -resize 512x512 -strip -define png:color-type=2 icon.png
 magick cover.png -filter Lanczos -resize 1280x720 -strip -define png:color-type=2 ../assets/intro.png
 ```
 
 ## Generation prompts
 
-All three steps used opaque backgrounds. New generations can vary. Use the masters above for exact exports.
+All four steps used opaque backgrounds. New generations can vary. Use the masters above for exact exports.
 
 ### 1. Icon
 
@@ -53,10 +53,23 @@ The icon master was the input to this step.
 >
 > Text exactly "RED TIDE" only. In the lower left foreground spanning just over half the canvas width, one bold line of bespoke forward-slanted, squared-off ivory racing block letters, tight geometric cuts and a deep midnight-blue chunky extrusion with a thin vermilion speed slash. Let it punch through the dark railway perspective, completely legible with ample left and bottom margins, clear of both faces. Full bleed. No other writing, numbers, brands, existing characters, border, packaging, interface, watermark or screenshot.
 
-### 3. Final cover framing
+### 3. City cover framing (v1.0)
 
-The composition from step 2 was the input to this step. The resulting illustration is the cover master.
+The composition from step 2 was the input to this step. The original [city master](source/cover-master.png) measures 1672 × 941.
 
 > Use case: precise-object-edit
 >
 > Give this finished original RED TIDE box art a little more breathing room for a rounded-corner store card. Keep it exactly landscape 16:9. Zoom out around 6% and extend the artwork naturally to the edges. Keep the same precise illustration and placement, intense line quality and all colors intact. The top of the pointed red fin must have a little clear blue sky above it. The large racing wordmark "RED TIDE" must be fully legible with clear space between words and a safe margin from the left and bottom edges of at least 4% of the frame. Preserve its angular italic ivory lettering, dark navy extrusion and scarlet underline. Preserve the exact pilot, hair, face, teal headset and visor, red armor, train carriages, city and train monster design, glowing round golden lamp, ivory fangs, blue sky, yellow sun, dynamic perspective, crisp ink lines and worn 1990s cel print texture. No borders, no additional text, logos, symbols or watermarks.
+
+### 4. Jungle cover and intro (v1.1)
+
+The sole input was the 1920 × 1080 v1.0 store cover. To reproduce that reference, use the first export command above with `source/cover-master.png` as input and `city-reference.png` as output. The edit produced the [jungle master](source/jungle-master.png). The game icon remains unchanged.
+
+> Use case: precise-object-edit
+> Image 1 is the finished original RED TIDE arcade cover and edit target. Produce one full-bleed landscape 16:9 illustrated game cover. Make a spectacular tropical jungle edition of this exact artwork. Keep the same camera, framing, scale, character designs, expressions, composition, lettering and beautifully inked early 1990s Japanese sci-fi cel print style. Change the setting and add a fluttering scarf.
+>
+> Replace the entire city skyline and urban railway with a breathtaking sunlit tropical river gorge. Where towers were, densely forested emerald cliffs rise in layers beneath a brilliant cyan sky. Make the gap between the pilot and the monster count: show a striking, tall white waterfall plunging down a vivid green cliff into a bending turquoise jungle river with sunlit spray, smaller falls beyond, and a few overgrown angular sci-fi industrial bunker ruins with vents and rust-orange details built into the cliffs. Give the canyon real depth. Keep just a broken trestle low at left beneath the train and a slender viaduct far away where the tail rejoins the jungle. Frame the outer corners with huge dark green, gold-rimmed tropical palm fronds and broad banana leaves, clear of both faces and the title. A few flying leaves and orange sparks streak past. Preserve the big butter-yellow sun and apricot cloud streaks. Brilliant tropical light, high contrast, lush greens against hot vermilion.
+>
+> Keep Lan's intense left-facing three-quarter portrait large in the right foreground, exactly the same face, fierce eyes, clenched teeth, swept black hair, transparent aqua visor, round luminous turquoise headset, open helmet and ivory and scarlet armor. Add a vivid red cloth scarf wrapped around the neck, its loose tail rippling dramatically out behind the head to the right in the wind. Keep the huge scarlet mechanical centipede train lunging on the left, the same single blazing golden-yellow circular eye with a white-hot pupil, dark lugged ring, paired chevrons, hooked ivory jaws, fins, articulated claws, and the long arc of red passenger cars with black windows and paired legs curling across the sky. A little sky above the fin. Keep the bold navy brush contours, crisp flat cel shadows, amber rim light and fine worn ink texture.
+>
+> Only text exactly "RED TIDE". Preserve the existing large italic ivory wordmark, deep navy extrusion and scarlet speed underline at lower left. Keep it completely unobstructed, at least 5% from the left and bottom edges. Instantly readable at thumbnail size. No other text, logo, watermark, border, packaging, interface, city skyscrapers or additional characters. Original artwork only.

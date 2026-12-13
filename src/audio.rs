@@ -16,6 +16,8 @@ const TRACKS: [&CStr; 11] = [
     c"assets/audio/victory.ogg",
 ];
 
+const STAGE_TRANSPOSE: [i8; 9] = [0, 5, -5, 5, -4, -6, 1, -2, -5];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cue {
     Confirm,
@@ -31,6 +33,11 @@ pub enum Cue {
     Win,
     Lost,
     Dash,
+    Drop,
+    Revive,
+    Rapid,
+    Laser,
+    Spread,
 }
 
 static DEVICE_IN_USE: AtomicBool = AtomicBool::new(false);
@@ -68,7 +75,7 @@ struct Stream {
 }
 
 impl Stream {
-    fn start(path: &CStr) -> Option<Self> {
+    fn load(path: &CStr) -> Option<Self> {
         unsafe {
             let mut music = rl::LoadMusicStream(path.as_ptr());
             if !rl::IsMusicValid(music) || music.stream.buffer.is_null() {
@@ -76,8 +83,6 @@ impl Stream {
                 return None;
             }
             music.looping = true;
-            rl::SetMusicVolume(music, 0.0);
-            rl::PlayMusicStream(music);
             Some(Self { music, gain: 0.0 })
         }
     }
@@ -85,8 +90,12 @@ impl Stream {
     fn update(&mut self, target: f32, delta: f32) {
         unsafe {
             if self.gain != target {
+                let starting = self.gain == 0.0;
                 self.gain += (target - self.gain).clamp(-delta, delta);
                 rl::SetMusicVolume(self.music, self.gain);
+                if starting {
+                    rl::PlayMusicStream(self.music);
+                }
             }
             rl::UpdateMusicStream(self.music);
         }
@@ -99,6 +108,7 @@ impl Drop for Stream {
     }
 }
 
+#[derive(Default)]
 struct Effect {
     voices: Vec<rl::Sound>,
     next: usize,
@@ -156,6 +166,12 @@ impl Effect {
         }
         self.cooldown = 0.0;
     }
+
+    fn playing(&self) -> bool {
+        self.voices
+            .iter()
+            .any(|sound| unsafe { rl::IsSoundPlaying(*sound) })
+    }
 }
 
 impl Drop for Effect {
@@ -171,6 +187,8 @@ pub struct Audio {
     current: Option<Stream>,
     outgoing: Option<Stream>,
     effects: Vec<Effect>,
+    fanfare: Effect,
+    stage_pending: bool,
     activity: f32,
     duck: f32,
     paused: bool,
@@ -192,25 +210,37 @@ impl Audio {
                 Effect::load(c"assets/audio/confirm.ogg", 0.46, 0.07, &[1.0]),
                 Effect::load(c"assets/audio/select.ogg", 0.35, 0.04, &[1.0]),
                 Effect::load(c"assets/audio/shot.ogg", 0.34, 0.046, &[1.0, 0.96, 1.035]),
-                Effect::load(c"assets/audio/hit.ogg", 0.29, 0.046, &[1.0, 1.08, 0.95]),
+                Effect::load(c"assets/audio/hit.ogg", 0.32, 0.046, &[1.0, 1.08, 0.95]),
                 Effect::load(c"assets/audio/blast.ogg", 0.54, 0.11, &[1.0, 0.91, 1.065]),
                 Effect::load(c"assets/audio/hurt.ogg", 0.56, 0.18, &[1.0]),
                 Effect::load(c"assets/audio/jump.ogg", 0.31, 0.12, &[1.0]),
-                Effect::load(c"assets/audio/pickup.ogg", 0.49, 0.08, &[1.0, 1.12246]),
+                Effect::load(c"assets/audio/pickup.ogg", 0.44, 0.18, &[1.0, 1.12246]),
                 Effect::load(c"assets/audio/warning.ogg", 0.37, 0.35, &[1.0]),
                 Effect::load(c"assets/audio/rise.ogg", 0.54, 1.2, &[1.0]),
                 Effect::load(c"assets/audio/win.ogg", 0.52, 0.9, &[1.0]),
                 Effect::load(c"assets/audio/lost.ogg", 0.54, 0.9, &[1.0]),
                 Effect::load(c"assets/audio/dash.ogg", 0.38, 0.09, &[1.0, 1.045]),
+                Effect::load(c"assets/audio/drop.ogg", 0.34, 0.2, &[1.0]),
+                Effect::load(c"assets/audio/revive.ogg", 0.48, 0.42, &[1.0]),
+                Effect::load(c"assets/audio/rapid.ogg", 0.28, 0.04, &[1.0, 1.062, 0.965]),
+                Effect::load(c"assets/audio/laser.ogg", 0.33, 0.065, &[1.0, 1.035]),
+                Effect::load(c"assets/audio/spread.ogg", 0.36, 0.065, &[1.0, 0.96, 1.04]),
             ]
         } else {
             Vec::new()
+        };
+        let fanfare = if device.is_some() {
+            Effect::load(c"assets/audio/stage_start.ogg", 0.56, 0.0, &[1.0])
+        } else {
+            Effect::default()
         };
         Self {
             track: None,
             current: None,
             outgoing: None,
             effects,
+            fanfare,
+            stage_pending: false,
             activity: 0.0,
             duck: 0.0,
             paused: false,
@@ -219,13 +249,19 @@ impl Audio {
         }
     }
 
+    pub fn stage_start(&mut self) {
+        self.stage_pending = self.enabled && self.device.is_some();
+    }
+
     pub fn update(&mut self, track: usize, paused: bool, enabled: bool) {
         if self.device.is_none() {
             return;
         }
         let elapsed = unsafe { rl::GetFrameTime() }.clamp(0.001, 0.1);
         let suspended = self.paused || !self.enabled;
+        let entering = std::mem::take(&mut self.stage_pending);
         if (self.enabled && !enabled) || (!self.paused && paused) {
+            self.fanfare.stop();
             for effect in &mut self.effects {
                 effect.stop();
             }
@@ -245,10 +281,22 @@ impl Audio {
         if paused || !enabled {
             return;
         }
-        if self.track != Some(track) {
+        if self.track != Some(track) || entering {
+            self.fanfare.stop();
             self.track = Some(track);
-            self.outgoing = self.current.take().filter(|_| !suspended);
-            self.current = TRACKS.get(track).and_then(|path| Stream::start(path));
+            self.outgoing = self
+                .current
+                .take()
+                .filter(|stream| !suspended && stream.gain > 0.0);
+            self.current = TRACKS.get(track).and_then(|path| Stream::load(path));
+            if entering && (1..=STAGE_TRANSPOSE.len()).contains(&track) {
+                if let Some(&sound) = self.fanfare.voices.first() {
+                    self.effects[Cue::Confirm as usize].stop();
+                    let semitones = f32::from(STAGE_TRANSPOSE[track - 1]);
+                    unsafe { rl::SetSoundPitch(sound, 2.0_f32.powf(semitones / 12.0)) }
+                    self.fanfare.play(1.0);
+                }
+            }
         } else if suspended {
             if let Some(stream) = &self.current {
                 unsafe { rl::ResumeMusicStream(stream.music) }
@@ -263,12 +311,17 @@ impl Audio {
         }
         self.duck = (self.duck - elapsed).max(0.0);
         if let Some(stream) = &mut self.current {
+            let downbeat = stream.gain == 0.0 && self.outgoing.is_none();
+            if stream.gain == 0.0 && self.fanfare.playing() {
+                return;
+            }
             let level = if track == 0 || track == 10 {
                 0.61
             } else {
                 0.50
             };
-            stream.update(level * (1.0 - 0.47 * (self.duck * 4.0).min(1.0)), delta);
+            let target = level * (1.0 - 0.47 * (self.duck * 4.0).min(1.0));
+            stream.update(target, if downbeat { target } else { delta });
         }
     }
 
@@ -278,6 +331,8 @@ impl Audio {
         }
         let duration: f32 = match cue {
             Cue::Warning | Cue::Hurt => 0.42,
+            Cue::Pickup => 0.29,
+            Cue::Revive => 0.58,
             Cue::Rise => 0.85,
             Cue::Win | Cue::Lost => 1.15,
             _ => 0.0,

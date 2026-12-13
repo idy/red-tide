@@ -10,14 +10,14 @@ const GOLD: u32 = 0xffd675;
 
 pub fn colors(stage: usize) -> [u32; 3] {
     match stage {
-        0 => [0x147397, 0xffc584, 0x463552],
+        0 => [0x006ace, 0xabe3cf, 0x0c5673],
         1 => [0x1a2457, 0x51dbdc, 0x125580],
         2 => [0x070d2f, 0x6756aa, 0x191c48],
         3 => [0xb44138, 0xffb859, 0xad4c37],
         4 => [0x291449, 0xbb87e8, 0x412b75],
         5 => [0x320f2c, 0xf05b32, 0xff9621],
         6 => [0x1057a6, 0x84e2fa, 0xffe1b1],
-        _ => [0x110d2d, 0xbc3862, 0x3d122f],
+        _ => [0x0d092a, 0x612d72, 0x380f3a],
     }
 }
 
@@ -90,7 +90,7 @@ fn deck(geo: &mut Geo, across: f32, along: f32, width: f32, length: f32, color: 
 
 pub fn platform(stage: usize) -> Geo {
     let [hull, plate, track, trim, lamp] = match stage {
-        0 => [0x242e49, 0x617493, 0x3f5070, 0xf26531, 0xffdc81],
+        0 => [0x152439, 0x5e7890, 0x344860, 0xf87529, 0xffdc81],
         1 => [0x132343, 0x346081, 0x223f61, 0x04bcce, 0xa0fff3],
         2 => [0x282947, 0xa4a6c8, 0x545987, 0xff744c, 0x74faff],
         3 => [0x3b2c35, 0x8e6c60, 0x554552, 0xf79a22, 0xffeb95],
@@ -219,7 +219,9 @@ pub fn platform(stage: usize) -> Geo {
                 _ => {
                     for index in 0..4 {
                         let depth = along - 0.64 + index as f32 * 0.4;
-                        let tint = if stage == 5 && index % 2 == 0 {
+                        let tint = if stage == 0 && index == 0 {
+                            accent
+                        } else if stage == 5 && index % 2 == 0 {
                             lamp
                         } else {
                             hull
@@ -227,7 +229,7 @@ pub fn platform(stage: usize) -> Geo {
                         panel(
                             geo,
                             vec3(side * 3., 0., depth),
-                            vec3(0.8, 0., -0.18 * side),
+                            vec3(if stage == 0 { 1.16 } else { 0.8 }, 0., -0.18 * side),
                             Vec3::NEG_Z * 0.17,
                             tint,
                         );
@@ -339,26 +341,15 @@ fn girders(geo: &mut Geo, across: f32, level: f32, frame: u32, edge: u32) {
     }
 }
 
-fn towers(geo: &mut Geo, side: f32, neon: bool) {
-    let heights = if neon {
-        [8., 22., 11., 6., 15., 4.]
-    } else {
-        [0., 5., 1., -3., 6., 2.]
-    };
+fn towers(geo: &mut Geo, side: f32) {
+    let heights = [8., 22., 11., 6., 15., 4.];
     for index in 0..6 {
         let level = heights[(index + if side > 0. { 0 } else { 3 }) % 6];
         let center = index as f32 * 8. - 20.;
-        let offset = if neon { 14. } else { 24. };
-        let depth = offset + ((index * 7) % 5) as f32 * 1.8;
+        let depth = 14. + ((index * 7) % 5) as f32 * 1.8;
         let across = side * (depth + 3.);
-        let (wall, lens) = if neon {
-            (
-                [0x24527b, 0x363c72, 0x1b3962][index % 3],
-                [ICE, 0xff799d, GOLD][index % 3],
-            )
-        } else {
-            ([0x705171, 0x514260, 0x885965][index % 3], 0xffbd66)
-        };
+        let wall = [0x24527b, 0x363c72, 0x1b3962][index % 3];
+        let lens = [ICE, 0xff799d, GOLD][index % 3];
         geo.box3(
             [across, (level - 15.) * 0.5, center],
             [6., 15. + level, 7.9],
@@ -378,7 +369,7 @@ fn towers(geo: &mut Geo, side: f32, neon: bool) {
             level + 9.,
             DARK,
         );
-        for row in 0..(if neon { 8 } else { 3 }) {
+        for row in 0..8 {
             let height = level - 2.6 - row as f32 * 1.46;
             let tint = if (index + row) % 3 == 1 {
                 lens
@@ -395,127 +386,324 @@ fn towers(geo: &mut Geo, side: f32, neon: bool) {
                 tint,
             );
         }
-        if index % 2 == 0 && (neon || level <= 3.) {
+        if index % 2 == 0 {
             geo.box3([across, level + 3., center], [0.23, 4., 0.23], DARK);
             geo.box3([across, level + 5., center], [0.42, 0.5, 0.42], lens);
         }
     }
 }
 
-fn railway(geo: &mut Geo, side: f32) {
-    towers(geo, side, false);
-    girders(geo, side * 11.8, -1.67, 0x413850, 0xff9649);
-    for rail in [8.76, 11.87] {
-        geo.box3([side * rail, -0.77, 0.], [0.35, 0.88, 48.], DARK);
-        geo.box3([side * rail, -0.33, 0.], [0.56, 0.19, 48.], 0xb4b9bc);
-        facade(
-            geo,
-            vec3(side * (rail - 0.19), -0.58, 0.),
-            48.,
-            0.17,
-            0xff9443,
-        );
-    }
-    for step in 0..18 {
-        let depth = (step as f32 + 0.5) * 48. / 18. - 24.;
-        let center = vec3(side * 10.6, -0.98, depth);
-        panel(geo, center, Vec3::X * 4.94, Vec3::NEG_Z * 0.64, STEEL);
-        panel(
-            geo,
-            center + vec3(0., -0.19, 0.32),
-            Vec3::X * 4.94,
-            Vec3::Y * 0.38,
-            DARK,
-        );
-    }
-    let signal = vec3(side * 13.78, 2.91, side * 5.);
-    geo.box3((signal - Vec3::Y * 2.33).into(), [0.41, 4.79, 0.42], DARK);
-    geo.box3([side * 12.96, -1.55, signal.z], [2.8, 0.49, 0.76], STEEL);
-    for rise in [0.15, 0.78] {
-        geo.box3([signal.x, rise, signal.z], [0.48, 0.31, 0.48], GOLD);
-    }
-    geo.box3(signal.into(), [1.91, 3.76, 0.73], 0x1b2035);
-    for (rise, color) in [(0.8, 0x8b3840), (-0.8, 0x5bffda)] {
-        let lens = signal + vec3(0., rise, 0.42);
-        ring(geo, lens, Vec3::X * 0.74, Vec3::Y * 0.74, 0., 8, STEEL);
-        ring(
-            geo,
-            lens + Vec3::Z * 0.03,
-            Vec3::X * 0.52,
-            Vec3::Y * 0.52,
-            0.,
-            8,
-            color,
-        );
-        panel(
-            geo,
-            lens + vec3(0., 0.76, 0.32),
-            Vec3::X * 1.65,
-            Vec3::NEG_Z * 0.77,
-            DARK,
-        );
-    }
-    for edge in SIDES {
-        panel(
-            geo,
-            signal + vec3(edge * 0.86, 0., 0.4),
-            Vec3::X * 0.11,
-            Vec3::Y * 3.64,
-            GOLD,
-        );
-    }
-    for middle in [-12., 12.] {
-        let across = side * 12.5;
-        geo.box3([across, 1., middle], [1., 14., 0.98], DARK);
-        geo.box3([across, 0., middle], [1.09, 10., 0.53], STEEL);
-        for height in [5.3, 7.46] {
-            geo.box3([across, height, middle], [7.65, 0.53, 0.7], DARK);
-            geo.box3(
-                [across, height, middle + 0.38],
-                [6.92, 0.17, 0.11],
-                0xff8d4b,
-            );
-            for edge in SIDES {
-                let line = across + edge * 3.22;
-                geo.box3([line, height + 0.55, middle], [0.32, 0.72, 0.36], 0xe0b78a);
-                if height > 6. {
-                    for direction in SIDES {
-                        for step in 0..3 {
-                            let point = |index: usize| {
-                                let fraction = index as f32 / 3.;
-                                vec3(
-                                    line,
-                                    height + 0.82 - 1.37 * fraction * (2. - fraction),
-                                    middle + direction * fraction * 12.,
-                                )
-                            };
-                            let (start, end) = (point(step), point(step + 1));
-                            panel(
-                                geo,
-                                (start + end) * 0.5,
-                                (end - start) * side * direction,
-                                Vec3::Y * 0.155,
-                                DARK,
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        geo.box3([across, 8.33, middle], [0.58, 0.77, 0.58], 0xff642a);
-        for edge in SIDES {
-            geo.block(
-                [across + edge * 1.3, 4., middle],
-                [0.34, 3.55, 0.37],
-                [0., 0., -edge * 0.84],
-                DARK,
-            );
+fn palm(geo: &mut Geo, root: Vec3, crown: Vec3, span: f32, seed: usize) {
+    let bend = root.lerp(crown, 0.52) + vec3(root.x.signum() * 1.1, 0., 0.52);
+    geo.tube(root.into(), bend.into(), 0.57, 0.35, 4, 0x543336);
+    geo.tube(bend.into(), crown.into(), 0.38, 0.21, 4, 0x88502e);
+    for index in 0..8 {
+        let angle = index as f32 * 2.4 + seed as f32;
+        let axis = heading(angle);
+        let length = span * (0.79 + noise(seed + index) * 0.33);
+        let breadth = axis.cross(Vec3::Y) * length * 0.18;
+        let lift = if index < 5 { 0.16 } else { 0.42 };
+        let point = |along, height| crown + (axis * along + Vec3::Y * height) * length;
+        let high = point(0.45, lift);
+        let elbow = point(0.76, lift - 0.14);
+        let tip = point(1., lift - 0.49);
+        let color = [0x138f56, 0x37b945, 0x81c93f, 0x0e784c][(index + seed) % 4];
+        for side in SIDES {
+            let rib = breadth * side - Vec3::Y * length * 0.12;
+            let edge = high + rib;
+            let slice = elbow + rib * 0.81;
+            let shade = if side < 0. { 0x096344 } else { color };
+            geo.tri(crown.into(), edge.into(), high.into(), color);
+            let notch = high.lerp(elbow, 0.45) + rib * 0.29;
+            geo.tri(high.into(), edge.into(), notch.into(), shade);
+            geo.tri(high.into(), notch.into(), elbow.into(), color);
+            geo.tri(notch.into(), slice.into(), elbow.into(), color);
+            geo.tri(elbow.into(), slice.into(), tip.into(), shade);
         }
     }
 }
 
+fn thicket(geo: &mut Geo, base: Vec3, span: f32, seed: usize) {
+    for leaf in 0..8 {
+        let axis = heading(leaf as f32 * 2.4 + seed as f32);
+        let scale = span * (0.68 + 0.52 * noise(seed + leaf));
+        let width = axis.cross(Vec3::Y) * (scale * 0.21);
+        let tip = base + scale * (axis + Vec3::Y * (0.27 + noise(leaf * 5 + seed)));
+        let peak = base.lerp(tip, 0.62) + Vec3::Y * (scale * 0.38);
+        let leaf_color = [0x16874e, 0x4fbc3b, 0x0c704e, 0x99d533][(leaf + seed) % 4];
+        for side in SIDES {
+            let edge = peak + width * side - Vec3::Y * (scale * 0.15);
+            let color = if side < 0. { 0x126c4d } else { leaf_color };
+            geo.tri(base.into(), edge.into(), peak.into(), color);
+            geo.tri(peak.into(), edge.into(), tip.into(), color);
+        }
+    }
+}
+
+fn riverbank(geo: &mut Geo, side: f32) {
+    let axis = Vec3::X * side;
+    for (distance, width, tint) in [(4., 8., 0x073552), (9., 2., 0x0d7197), (14.5, 9., 0x0ca1b5)] {
+        panel(
+            geo,
+            axis * distance - Vec3::Y * 2.08,
+            Vec3::X * width,
+            Vec3::NEG_Z * 48.,
+            tint,
+        );
+    }
+    let shore = |step: usize| {
+        let seed = step % 16 + if side > 0. { 0 } else { 31 };
+        let height = noise(seed + 3) * 2.96 - 1.36;
+        let center = vec3(
+            side * (15.24 + noise(seed + 5) * 3.92),
+            height,
+            step as f32 * 3. - 24.,
+        );
+        [
+            center + axis * 6. - Vec3::Y * 7.,
+            center + axis * 3. + Vec3::Y * 0.87,
+            center - axis * 1.48,
+            center - axis * 2.35 - Vec3::Y * 0.52,
+            center - axis * 3.18 - Vec3::Y * 4.,
+        ]
+    };
+    for step in 0..16 {
+        let current = shore(step);
+        let next = shore(step + 1);
+        for (band, color) in [0x12384b, 0x228849, 0x6db739, 0x254055]
+            .into_iter()
+            .enumerate()
+        {
+            let rock = blend(color, 0x082f3e, noise(step * 3 + band) * 0.45);
+            quad(
+                geo,
+                [current[band], current[band + 1], next[band + 1], next[band]],
+                rock,
+            );
+        }
+        for stream in 0..2 {
+            let offset = 9.8 + stream as f32 * 1.58 + noise(3 * step + stream) * 1.65;
+            let wake = vec3(side * offset, -2.01 + 0.04 * stream as f32, current[2].z);
+            geo.tri(
+                (wake - Vec3::Z * (1.4 + noise(step) * 3.)).into(),
+                (wake + axis * 0.58).into(),
+                (wake + Vec3::Z * 1.4).into(),
+                if (step + stream) % 4 == 0 {
+                    0xbaffec
+                } else {
+                    0x4de1cf
+                },
+            );
+        }
+        let waterline =
+            |bank: [Vec3; 5]| bank[3].lerp(bank[4], (bank[3].y + 2.) / 3.48) - axis * 0.16;
+        let mist = waterline(current);
+        geo.tri(
+            mist.into(),
+            (mist - axis * (0.27 + noise(step) * 0.6)).into(),
+            waterline(next).into(),
+            0x9be8d8,
+        );
+    }
+    for bank in [0, 2, 3, 5, 8, 10, 13, 15] {
+        let base = shore(bank)[2];
+        let seed = bank + if side > 0. { 11 } else { 24 };
+        thicket(geo, base - Vec3::Y * 0.25, 2.68 + 1.88 * noise(seed), seed);
+    }
+}
+
+fn tracks(geo: &mut Geo, side: f32) {
+    for distance in [7.84, 9.68] {
+        let rail = vec3(side * distance, -1.36, 0.);
+        panel(geo, rail, Vec3::X * 0.31, Vec3::NEG_Z * 48., 0x98adad);
+        facade(geo, rail - vec3(side * 0.15, 0.26, 0.), 48., 0.52, DARK);
+    }
+    for step in 0..16 {
+        let center = vec3(side * 8.74, -1.79, step as f32 * 3. - 22.5);
+        panel(geo, center, Vec3::X * 3.31, Vec3::NEG_Z * 0.67, STEEL);
+        panel(
+            geo,
+            center + vec3(0., -0.13, 0.335),
+            Vec3::X * 3.31,
+            Vec3::Y * 0.26,
+            DARK,
+        );
+    }
+}
+
+fn signal(geo: &mut Geo, foot: Vec3) {
+    let side = foot.x.signum();
+    let lens = foot + Vec3::Y * 2.55;
+    geo.box3((foot + Vec3::Y * 1.2).into(), [0.26, 2.5, 0.26], DARK);
+    geo.box3(lens.into(), [0.88, 1.05, 0.92], 0x27364a);
+    for direction in SIDES {
+        let face = lens + Vec3::Z * direction * 0.48;
+        panel(geo, face, Vec3::X * 0.71, Vec3::Y * 0.82, 0xff7c1c);
+        panel(
+            geo,
+            face + Vec3::Z * direction * 0.02,
+            Vec3::X * 0.45,
+            Vec3::Y * 0.64,
+            0xfffa9c,
+        );
+    }
+    for offset in [0.37, 1.82] {
+        let blade = lens + vec3(-side * offset, -0.44, 2.28);
+        panel(geo, blade, Vec3::X * 0.66, Vec3::Y * 1.28, DARK);
+        panel(
+            geo,
+            blade - Vec3::Z * 0.86,
+            Vec3::Z * side * 1.72,
+            Vec3::Y * 0.18,
+            STEEL,
+        );
+    }
+    panel(
+        geo,
+        lens + vec3(-side * 1.05, -1.08, 1.19),
+        Vec3::X * 2.3,
+        Vec3::NEG_Z * 2.4,
+        DARK,
+    );
+}
+
+fn outpost(geo: &mut Geo, side: f32, depth: f32) {
+    let axis = Vec3::X * side;
+    let face = |distance, height, offset| vec3(side * distance, height, depth + offset);
+    let roof = if side > 0. { 5.2 } else { 4.3 };
+    geo.box3(face(17., roof - 5.5, 0.).into(), [7., 11., 11.5], 0x455660);
+    geo.box3(face(16.3, roof, 0.).into(), [8.7, 0.92, 12.4], DARK);
+    facade(geo, face(13.42, roof - 1.72, 0.), 10.4, 1.32, 0x0c1c2e);
+    let hatch = face(13.38, (roof - 4.6) * 0.5, -0.67);
+    let tangent = Vec3::Z * side;
+    ring(geo, hatch, tangent * 2.26, Vec3::Y * 2.26, 0., 8, DARK);
+    ring(
+        geo,
+        hatch - axis * 0.08,
+        tangent * 2.13,
+        Vec3::Y * 2.13,
+        0.89,
+        8,
+        0x8aa08e,
+    );
+    for step in -2..=2 {
+        facade(
+            geo,
+            hatch - axis * 0.11 + tangent * (step as f32 * 0.6),
+            0.22,
+            3.28 - (step as f32).abs() * 0.47,
+            STEEL,
+        );
+    }
+    for step in -4..=4 {
+        facade(
+            geo,
+            face(13.35, roof - 1.6, step as f32 * 1.1),
+            0.85,
+            0.25,
+            0xffbb42,
+        );
+    }
+    for edge in SIDES {
+        let corner = face(14., roof - 4.3, edge * 5.7);
+        geo.box3(corner.into(), [2.2, 8.1, 1.04], 0x38444d);
+        panel(
+            geo,
+            face(16.8, roof - 2.1, edge * 5.82),
+            Vec3::X * 3.3,
+            Vec3::Y * 1.7,
+            DARK,
+        );
+        for vent in 0..3 {
+            panel(
+                geo,
+                face(16.8, roof - 2.6 + vent as f32 * 0.5, edge * 5.87),
+                Vec3::X * 3.1,
+                Vec3::Y * 0.13,
+                STEEL,
+            );
+        }
+        for mark in 0..6 {
+            panel(
+                geo,
+                face(12.76 + mark as f32 * 1.26, roof, edge * 6.23),
+                Vec3::X * 0.68,
+                vec3(0.58, 0.9, 0.),
+                0xffbb3e,
+            );
+        }
+    }
+    for mark in 0..9 {
+        panel(
+            geo,
+            face(11.91, roof, mark as f32 * 1.32 - 5.32),
+            Vec3::Z * side * 0.66,
+            vec3(0., 0.9, 0.6),
+            0xffb22a,
+        );
+    }
+    for vine in 0..13 {
+        let along = -5.85 + vine as f32 * 0.94;
+        let root = face(11.8, roof + 0.5, along);
+        let tail = root - Vec3::Y * (1. + 4.5 * noise(vine + 12)) + Vec3::Z * 0.56;
+        let color = [0x248842, 0x5dac36, 0x10583e][vine % 3];
+        geo.tri(
+            (root - Vec3::Z * 0.64).into(),
+            (root + Vec3::Z * 0.73).into(),
+            tail.into(),
+            color,
+        );
+        geo.tri(
+            (root + axis * 3.).into(),
+            root.into(),
+            (root + Vec3::Z * 1.5).into(),
+            color,
+        );
+        geo.tri(
+            root.lerp(tail, 0.41).into(),
+            (tail - Vec3::Z * 0.48 - axis * 0.56).into(),
+            root.lerp(tail, 0.69).into(),
+            color,
+        );
+    }
+    signal(geo, face(12.6, roof + 0.44, 4.7));
+    thicket(geo, face(13.4, roof + 0.32, -3.9), 2.38, 3);
+}
+
+fn railway(geo: &mut Geo, side: f32) {
+    tracks(geo, side);
+    riverbank(geo, side);
+    outpost(geo, side, if side > 0. { 10. } else { -2. });
+    let trees = if side < 0. {
+        [
+            (-13., 10.6, 7.6, 5.4),
+            (21., 13.1, 5.6, 4.4),
+            (9., 10.8, 8.5, 5.8),
+            (-2., 14.5, 11.2, 6.3),
+        ]
+    } else {
+        [
+            (-16., 11.5, 8.1, 6.2),
+            (19., 11.9, 6.6, 4.7),
+            (5., 14.8, 10.7, 5.5),
+            (-5., 10.5, 7.1, 5.),
+        ]
+    };
+    for (index, (depth, distance, height, span)) in trees.into_iter().enumerate() {
+        let crown = vec3(side * distance, height, depth);
+        let root = vec3(side * 18.6, -3.5, depth - side * 1.94);
+        palm(
+            geo,
+            root,
+            crown,
+            span,
+            index + if side > 0. { 6 } else { 2 },
+        );
+    }
+}
+
 fn waterfront(geo: &mut Geo, side: f32) {
-    towers(geo, side, true);
+    towers(geo, side);
     panel(
         geo,
         vec3(side * 23., -3.3, 0.),
@@ -1031,33 +1219,75 @@ fn fleet(geo: &mut Geo, side: f32) {
     }
 }
 
+fn bloom(geo: &mut Geo, bud: Vec3, root: Vec3, size: f32) {
+    let lean = vec3(-bud.x.signum() * 0.38, 1., 0.27);
+    let stalk = bud - lean * size * 2.1;
+    geo.tube(root.into(), stalk.into(), 0.81, 0.26, 3, 0x521453);
+    geo.tube(stalk.into(), bud.into(), 0.24, 0.78 * size, 4, 0x9a1854);
+    let heart = bud + lean * size * 0.47;
+    geo.ell(
+        heart.into(),
+        [size * 0.69, size * 1.18, size * 0.69],
+        5,
+        3,
+        0xf958a3,
+    );
+    for petal in 0..6 {
+        let axis = heading(petal as f32 * TAU / 6.);
+        let ridge = bud + (axis * 1.13 + lean * 0.31) * size;
+        let spread = axis.cross(Vec3::Y) * size * 0.52;
+        let open = petal % 2 == 0;
+        let point = if open {
+            axis * 1.91 + lean * 0.88
+        } else {
+            axis * 0.72 + lean * 2.16
+        };
+        let tip = bud + point * size;
+        let base = bud - lean * size * 0.74;
+        let left = ridge - spread;
+        let right = ridge + spread;
+        geo.tri(base.into(), left.into(), right.into(), 0x400f51);
+        geo.tri(left.into(), ridge.into(), tip.into(), 0x8e2372);
+        geo.tri(
+            ridge.into(),
+            right.into(),
+            tip.into(),
+            if open { 0xc73682 } else { 0xff8a91 },
+        );
+    }
+}
+
 fn nerves(geo: &mut Geo, side: f32) {
     for step in 0..8 {
         let depth = step as f32 * 6. - 21.;
-        let lift = ((step * 5 + if side > 0. { 2 } else { 0 }) % 7) as f32;
-        let point = |across, rise| [side * across, rise, depth];
+        let seed = step + if side > 0. { 8 } else { 0 };
+        let lift = 6. * noise(seed + 4);
+        let twist = side * if step % 2 == 0 { 1. } else { -1. };
+        let point = |across, rise, drift| vec3(side * across, rise, depth + drift * twist);
+        let arch = if side < 0. {
+            5.4 + lift * 0.8
+        } else {
+            10. + lift * 1.66
+        };
         let joints = [
-            point(11., -13.6),
-            point(16., -4.),
-            point(17. + lift, 3. + lift),
-            point(14. + lift, 9. + lift * 1.9),
-            point(9. + lift * 0.56, 10. + lift * 2.3),
+            point(11., -13.6, 0.),
+            point(16., -4., 0.8),
+            point(18. + lift, arch * 0.49, 0.),
+            point(15. + lift, arch, -1.7),
+            point(10. + lift * 0.56, arch - 3. + twist * 0.76, -3.4),
         ];
         let widths = [2.85, 2.6, 2.1, 1.45, 0.];
-        let nerve = Vec3::from_array(joints[2]) - Vec3::X * side * 1.88;
-        geo.ell(nerve.into(), [0.78, 1.49, 0.94], 5, 3, 0xff6344);
         for index in 0..4 {
             geo.tube(
-                joints[index],
-                joints[index + 1],
+                joints[index].into(),
+                joints[index + 1].into(),
                 widths[index],
                 widths[index + 1],
                 5,
-                [0x421834, 0x6e1639, 0x892344, 0xff6453][index],
+                [0x2c0e3c, 0x63103f, 0xb52848, 0xff785e][index],
             );
             let offset = |joint: usize| {
-                let center = Vec3::from_array(joints[joint]);
-                center + vec3(-side * 0.82 * widths[joint], 0., widths[joint] * 0.59)
+                joints[joint] + vec3(-side * 0.82 * widths[joint], 0., widths[joint] * 0.59)
             };
             let (base, end) = (offset(index), offset(index + 1));
             panel(
@@ -1065,35 +1295,22 @@ fn nerves(geo: &mut Geo, side: f32) {
                 (base + end) * 0.5,
                 Vec3::Z * (side * 0.43),
                 end - base,
-                0xff6b5b,
+                0xff7586,
             );
+            if index == 1 || index == 2 {
+                let barb = base.lerp(end, 0.34) - vec3(side * 3.48, 1.6, twist * 0.52);
+                let joint = base.lerp(end, 0.66);
+                geo.tri(base.into(), joint.into(), barb.into(), 0xac255f);
+                geo.tri(
+                    joint.into(),
+                    (joint - Vec3::Z * 2.).into(),
+                    barb.into(),
+                    0xff6b79,
+                );
+            }
         }
-        let bud = vec3(11.4 * side, lift - 4., depth);
-        geo.tube(
-            (bud - Vec3::Y * 4.1).into(),
-            bud.into(),
-            0.,
-            1.42,
-            5,
-            0x4c1334,
-        );
-        geo.tube(
-            bud.into(),
-            (bud + Vec3::Y * 2.38).into(),
-            1.42,
-            0.,
-            5,
-            0xde2451,
-        );
-        ring(
-            geo,
-            bud - Vec3::Y * 0.3,
-            Vec3::X * 2.2,
-            Vec3::NEG_Z * 2.2,
-            0.83,
-            10,
-            0xff805f,
-        );
+        let bud = point(12.4 + noise(seed) * 1.58, lift - 2.1, 0.);
+        bloom(geo, bud, joints[0], 1.16 + noise(seed + 19) * 0.58);
     }
 }
 
@@ -1135,14 +1352,14 @@ fn stars(geo: &mut Geo, stage: usize, count: usize) {
 
 fn luminary(geo: &mut Geo, stage: usize) {
     let (angle, height, radius, glow, core) = match stage {
-        0 => (-0.36, 27., 14.6, 0xffcf7f, 0xfff7ba),
+        0 => (-0.345, 31., 13.4, 0xffda77, 0xfff9c9),
         1 => (0.28, 35., 13., 0x77e9f2, 0xd3fff8),
         2 => (-0.315, 18., 21.8, 0xff707b, 0xffc194),
         3 => (0.36, 29., 17., 0xff9b44, 0xffefb5),
         4 => (-0.17, 31., 12.5, 0xe794ff, 0xffd0fa),
         5 => (-0.225, 30., 14., 0xff5126, 0xffa136),
         6 => (-0.39, 30., 12.6, 0xa7efff, 0xfffacc),
-        _ => (-0.209, 27., 16.2, 0xff6464, 0x301133),
+        _ => (-0.28, 28., 15.1, 0xff6477, 0x180d2d),
     };
     let ray = heading(angle);
     let right = ray.cross(Vec3::Y);
@@ -1204,6 +1421,39 @@ fn luminary(geo: &mut Geo, stage: usize) {
     }
     if stage == 7 {
         disc(geo, 1.45, 0.98, 0xffbd8e);
+        for arm in 0..5 {
+            let spiral = |step: usize, width: f32| {
+                let fraction = step as f32 / 19.;
+                let (sine, cosine) = (arm as f32 * TAU / 5. + fraction * 2.75).sin_cos();
+                let size = 4.6 + fraction * 10.3 + width * fraction;
+                center - normal * 0.4 + (right * cosine + up * sine) * size
+            };
+            for step in 0..19 {
+                let color = blend(0x45113f, 0xb82d77, step as f32 / 19.);
+                quad(
+                    geo,
+                    [
+                        spiral(step, 0.),
+                        spiral(step + 1, 0.),
+                        spiral(step + 1, -2.7),
+                        spiral(step, -2.7),
+                    ],
+                    color,
+                );
+            }
+        }
+        for step in 0..12 {
+            let (sine, cosine) = (step as f32 * TAU / 12.).sin_cos();
+            let radial = right * cosine + up * sine;
+            let edge = up * cosine - right * sine;
+            let iris = center - normal * 0.56;
+            geo.tri(
+                (iris + radial * 10. + edge * 0.75).into(),
+                (iris + radial * 10. - edge * 0.75).into(),
+                (iris + radial * 5.8 + edge * 2.4).into(),
+                0xf54986,
+            );
+        }
         for index in 0..32 {
             let (sine, cosine) = (TAU * index as f32 / 32.).sin_cos();
             let axis = right * cosine + up * sine;
@@ -1222,7 +1472,7 @@ fn luminary(geo: &mut Geo, stage: usize) {
 
 fn wisps(geo: &mut Geo, stage: usize) {
     let [lit, shade] = match stage {
-        0 => [0xffeca7, 0xf2ac77],
+        0 => [0xfff7d5, 0xb8eee5],
         1 => [0x87e8ef, 0x429ab9],
         3 => [0xffcc77, 0xf88842],
         5 => [0xdf5130, 0x932d31],
@@ -1293,14 +1543,14 @@ fn wisps(geo: &mut Geo, stage: usize) {
 
 fn ridges(geo: &mut Geo, stage: usize) {
     let [light, shadow, base] = match stage {
-        0 => [0xf59b67, 0xc36660, 0x804c68],
+        0 => [0x88dcca, 0x5bbac0, 0x287995],
         1 => [0x51bbd0, 0x3592ae, 0x36638e],
         2 => [0x9263ad, 0x634a95, 0x373161],
         3 => [0xffac50, 0xd66735, 0x9e4337],
         4 => [0xbd9efc, 0x8646af, 0x532c85],
         5 => [0xd74527, 0x892037, 0x491535],
         6 => [0xf3fdec, 0x9ee4fd, 0x609ed7],
-        _ => [0xd94b64, 0x791b49, 0x421434],
+        _ => [0xae3f87, 0x681e61, 0x30123e],
     };
     for layer in 0..2 {
         let radius = 100. - layer as f32 * 17.;
@@ -1310,6 +1560,7 @@ fn ridges(geo: &mut Geo, stage: usize) {
             let seed = step + stage * 7 + layer * 103;
             let wave = 0.5 + 0.27 * (angle * 6. + layer as f32).cos() + 0.23 * (angle * 9.).sin();
             let height = match stage {
+                0 => 13. + wave * 18.,
                 1 => 6. + wave * 9.,
                 2 => -7. + wave * 4.,
                 3 => 10. + wave * 16.,
@@ -1323,7 +1574,11 @@ fn ridges(geo: &mut Geo, stage: usize) {
             } else {
                 0.32 + 0.68 * noise(seed)
             };
-            let level = height * amount - 7. * layer as f32;
+            let mut level = height * amount - 7. * layer as f32;
+            if stage == 0 {
+                let channel = (angle.sin().abs() * 4.).min(1.);
+                level = level * (0.57 + channel * 0.43) + 3. - layer as f32 * 2.4;
+            }
             let axis = heading(angle);
             let tip = axis * radius + Vec3::Y * level;
             let rock = axis * (radius - 8. - noise(seed + 11) * 7.) - Vec3::Y * 17.;
@@ -1356,7 +1611,7 @@ fn ridges(geo: &mut Geo, stage: usize) {
 
 fn basin(geo: &mut Geo, stage: usize) {
     let [deep, far, ripple, flash] = match stage {
-        0 => [0x453251, 0x925362, 0xc87661, 0xffae63],
+        0 => [0x065776, 0x159bb1, 0x31c7c6, 0x9ffaea],
         1 => [0x123a70, 0x228baa, 0x2ccfd2, 0x9bfef0],
         2 => [0x080c28, 0x342565, 0x6545bd, 0xee8fa0],
         3 => [0x8d3836, 0xce5f34, 0xf98131, 0xffc771],
@@ -1365,7 +1620,7 @@ fn basin(geo: &mut Geo, stage: usize) {
         6 => [0x538dc8, 0xffdbbe, 0x9fdffe, 0xffffdf],
         _ => [0x280d28, 0x5d1639, 0xd4204a, 0xff6149],
     };
-    let floor = Vec3::NEG_Y * 17.;
+    let floor = Vec3::NEG_Y * if stage == 0 { 6. } else { 17. };
     let point = |band: usize, step: usize| {
         let index = step % 48;
         let radius = [0., 21., 47., 71., 110.][band];
@@ -1444,21 +1699,16 @@ fn basin(geo: &mut Geo, stage: usize) {
 
 fn skyline(geo: &mut Geo, stage: usize) {
     let [wall, shade, lit, signal] = match stage {
-        0 => [0x815569, 0x614865, 0xf6ac62, 0xffda75],
         1 => [0x307f9f, 0x295078, 0x6ff6e8, 0xff8da6],
         _ => [0x741e37, 0x441433, 0xff6631, 0xffab34],
     };
     for index in 0..55 {
         let angle = index as f32 * TAU / 55.;
-        if stage == 0 && angle.sin().abs() < 0.66 {
-            continue;
-        }
         let axis = heading(angle);
         let right = axis.cross(Vec3::Y);
         let base = axis * (69. + noise(index) * 7.);
         let width = 4.2 + noise(index + 51) * 5.;
         let height = match stage {
-            0 => -3. + noise(index + 71) * 9.,
             1 => noise(index + 6) * 18.,
             _ => noise(index) * 11.,
         };
@@ -1502,72 +1752,311 @@ fn skyline(geo: &mut Geo, stage: usize) {
     }
 }
 
-fn terminal(geo: &mut Geo) {
-    for direction in SIDES {
-        for side in SIDES {
-            for step in 0..7 {
-                let along = direction * 46.3;
-                let across = side * (6.4 + step as f32 * 5.65);
-                let height = if side * direction > 0. {
-                    [5.6, 7.2, 6.9, 4.7, 5.2, 7.8, 4.9][step]
-                } else {
-                    [5.3, 6.8, 6.4, 7.1, 5.4, 4.5, 6.7][step]
-                };
-                let face = |offset, rise, layer| {
-                    vec3(across + offset * side, rise, along - direction * layer)
-                };
-                let tint = blend(
-                    0x654868,
-                    0xc17e70,
-                    noise(step + if side > 0. { 8 } else { 19 }),
+fn cascade(geo: &mut Geo, lip: Vec3, right: Vec3, width: f32) {
+    let toward = right.cross(Vec3::Y);
+    let pool = lip.with_y(-5.9) + toward * 3.;
+    let stream =
+        |across, drop, front| lip.lerp(pool, drop) + right * (width * across) + toward * front;
+    for (left, right_edge, color) in [
+        (-0.5, -0.41, 0x37c9d1),
+        (-0.41, -0.24, 0x98f5e5),
+        (-0.24, 0.11, 0x65e3e0),
+        (0.11, 0.36, 0x37c9d1),
+        (0.36, 0.5, 0x9bffef),
+        (0.62, 0.81, 0x67d7dd),
+    ] {
+        quad(
+            geo,
+            [
+                stream(left * 1.21, 1., 0.),
+                stream(right_edge * 1.21, 1., 0.),
+                stream(right_edge, 0., 0.),
+                stream(left, 0., 0.),
+            ],
+            color,
+        );
+    }
+    for streak in 0..8 {
+        let across = noise(streak + 6) - 0.54;
+        let drop = noise(streak) * 0.66;
+        geo.tri(
+            stream(across, drop, 0.9).into(),
+            stream(across + 0.06, drop, 0.9).into(),
+            stream(across + 0.02, drop + 0.28, 0.9).into(),
+            0xcdffed,
+        );
+    }
+    for (place, foam) in [(lip, 0xdbffeb), (pool, 0x7df4e6)] {
+        for step in 0..4 {
+            let radius = width * (0.12 + noise(step + 31) * 0.21);
+            let offset = right * (width * (step as f32 * 0.38 - 0.48));
+            ring(
+                geo,
+                place + offset + toward * (0.41 + step as f32 * 0.06),
+                right * radius,
+                Vec3::Y * radius * 0.61,
+                0.,
+                5,
+                foam,
+            );
+        }
+    }
+}
+
+fn citadel(geo: &mut Geo, summit: Vec3, across: Vec3) {
+    let near = across.cross(Vec3::Y);
+    let face = |along, rise, inset| summit + across * along + Vec3::Y * rise + near * inset;
+    for (center, tall, width) in [(-4., 4.1, 5.), (0., 8.4, 5.5), (4., 6.3, 3.5)] {
+        let wall = |along, rise, layer| face(center + along * width, rise, layer);
+        let base = wall(0., 0., 0.);
+        let top = wall(0., tall, 0.);
+        quad(
+            geo,
+            [
+                wall(-0.67, -1., 0.),
+                wall(0.67, -1., 0.),
+                wall(0.44, tall, 0.),
+                wall(-0.44, tall, 0.),
+            ],
+            0x25546a,
+        );
+        quad(
+            geo,
+            [
+                wall(-0.67, -1., 0.15),
+                wall(-0.28, -1., 0.15),
+                wall(-0.25, tall, 0.15),
+                wall(-0.44, tall, 0.15),
+            ],
+            0x487b82,
+        );
+        panel(
+            geo,
+            top + near * 0.22,
+            across * width * 1.15,
+            Vec3::Y * 1.32,
+            0x1b435c,
+        );
+        panel(
+            geo,
+            top + near * 0.43,
+            across * width * 0.9,
+            Vec3::Y * 0.27,
+            0xffcc5c,
+        );
+        panel(
+            geo,
+            (base + top) * 0.5 + near * 0.24,
+            across * 0.64,
+            Vec3::Y * tall * 0.72,
+            0x133c54,
+        );
+        let mast = top + across * (width * 0.24);
+        panel(
+            geo,
+            mast + Vec3::Y * 1.84,
+            across * 0.3,
+            Vec3::Y * 3.68,
+            0x1b435c,
+        );
+        panel(
+            geo,
+            mast + Vec3::Y * 3.74,
+            across * 0.62,
+            Vec3::Y * 0.57,
+            0xffad58,
+        );
+    }
+    let center = face(-1.76, 10.8, 0.);
+    let tilt = across * 0.86 + Vec3::Y * 0.51;
+    let normal = Vec3::Y * 0.86 - across * 0.51;
+    for segment in 0..6 {
+        let rim = |step: usize| {
+            let angle = step as f32 * PI / 6.;
+            center + tilt * angle.cos() * 3.56 - normal * angle.sin() * 1.64
+        };
+        geo.tri(
+            center.into(),
+            rim(segment).into(),
+            rim(segment + 1).into(),
+            0x27566a,
+        );
+    }
+    panel(geo, center + normal, tilt * 0.25, normal * 2.5, 0x295269);
+    panel(
+        geo,
+        center + normal * 2.4,
+        tilt * 0.72,
+        normal * 0.52,
+        0xffd070,
+    );
+}
+
+fn viaduct(geo: &mut Geo) {
+    let pier = |step: f32, height: f32| {
+        vec3(
+            -29.6 + step * 4.42,
+            16.8 - step * 0.59 + height,
+            -57. - step * 1.32,
+        )
+    };
+    for span in 0..6 {
+        let start = span as f32;
+        let support = if span == 5 { -8.8 } else { -22.4 };
+        let wall = |along, height| pier(start + along, height);
+        quad(
+            geo,
+            [
+                wall(0., support),
+                wall(0.23, support),
+                wall(0.23, 0.),
+                wall(0., 0.),
+            ],
+            0x21516a,
+        );
+        quad(
+            geo,
+            [wall(0., 0.), wall(1., 0.), wall(1., 0.86), wall(0., 0.86)],
+            0x316572,
+        );
+        if span < 5 {
+            for (edge, direction) in [(0.23, 1.), (1., -1.)] {
+                geo.tri(
+                    wall(edge, -1.9).into(),
+                    wall(edge + direction * 0.28, 0.).into(),
+                    wall(edge, 0.).into(),
+                    0x296273,
                 );
-                let ridge = |offset, rise| face(offset, rise, rise * (-0.31));
-                quad(
-                    geo,
-                    [
-                        ridge(-2.83, -17.),
-                        ridge(2.83, -17.),
-                        ridge(2.83, height),
-                        ridge(-2.83, height),
-                    ],
-                    tint,
-                );
-                let roof = 0.48 + noise(step + 11);
-                panel(
-                    geo,
-                    face(0.2, height + roof * 0.5, -height * 0.31),
-                    Vec3::X * 3.74,
-                    Vec3::Y * roof,
-                    tint,
-                );
-                if step == 2 || step == 5 {
-                    panel(
-                        geo,
-                        face(0.52, height + 1.88, -height * 0.31),
-                        Vec3::X * 0.21,
-                        Vec3::Y * 3.76,
-                        0x52395c,
-                    );
-                    panel(
-                        geo,
-                        face(0.52, height + 3.77, -height * 0.31),
-                        Vec3::X * 0.48,
-                        Vec3::Y * 0.45,
-                        0xffad5d,
-                    );
-                }
-                for level in [1.1, 3., 4.9] {
-                    let stripe = ridge(if step % 2 == 0 { -0.6 } else { 0.46 }, height - level)
-                        - Vec3::Z * direction * 0.35;
-                    panel(
-                        geo,
-                        stripe,
-                        Vec3::X * if level < 2. { 3.5 } else { 1.4 },
-                        Vec3::Y * 0.36,
-                        0xffbf72,
-                    );
-                }
             }
+        }
+        for tree in 0..3 {
+            let seed = span * 5 + tree;
+            let center = wall(0.33 * tree as f32, 0.63 + noise(seed + 4) * 0.58) + Vec3::Z * 0.4;
+            let lift = 0.29 + noise(seed) * 1.23;
+            let color = blend(0x297e54, 0x89ce4a, noise(seed + 9));
+            ring(
+                geo,
+                center,
+                Vec3::X * (0.82 + noise(seed + 25)),
+                Vec3::Y * lift,
+                0.,
+                5,
+                color,
+            );
+            if tree == 0 {
+                geo.tri(
+                    (center - Vec3::X * 0.52).into(),
+                    (center + Vec3::X * 0.36).into(),
+                    (center - Vec3::Y * 3.4 + Vec3::Z * 0.3).into(),
+                    0x2d855c,
+                );
+            }
+        }
+    }
+    for shelf in 0..2 {
+        let point = |step: usize| {
+            let offset = step as f32 - 8.;
+            let slope = (offset - 1.8 * shelf as f32).abs();
+            let height = 3. + slope * 1.08 + noise(step + shelf * 3) * 2. - 4.6 * shelf as f32;
+            vec3(offset * 1.87, height, -66. + shelf as f32 * 5.)
+        };
+        for step in 0..16 {
+            let (left, right) = (point(step), point(step + 1));
+            let color = [0x378d87, 0x246d74][shelf];
+            quad(
+                geo,
+                [left.with_y(-7.), right.with_y(-7.), right, left],
+                color,
+            );
+            let center = left.lerp(right, 0.5) + Vec3::Z * 0.18;
+            let canopy = if shelf == 0 { 0x4fa788 } else { 0x2a8371 };
+            geo.tri(
+                (left + Vec3::Z * 0.2).into(),
+                (right + Vec3::Z * 0.2).into(),
+                (center + Vec3::Y * (noise(step) * 1.7)).into(),
+                canopy,
+            );
+        }
+    }
+}
+
+fn terminal(geo: &mut Geo) {
+    viaduct(geo);
+    for index in 0..16 {
+        let angle = (index as f32 + 0.5) * TAU / 16.;
+        let direction = heading(angle);
+        let right = direction.cross(Vec3::Y);
+        let near = -direction;
+        let (distance, height, span) = match index {
+            0 => (62., 13.4, 10.2),
+            15 => (58., 7.7, 9.6),
+            _ => (
+                53. + noise(index) * 12.,
+                7. + noise(index + 25) * 18.,
+                10. + noise(index + 49) * 6.,
+            ),
+        };
+        let side = if direction.x < 0. { -1. } else { 1. };
+        let center = direction * distance + Vec3::Y * height;
+        let summit = |across, rise, offset| {
+            center + right * (side * across) + Vec3::Y * rise + near * offset
+        };
+        let rim = |step: usize| {
+            let variation = noise(index * 7 + step);
+            let position = [-0.62, -0.4, -0.12, 0.33, 0.84, 1.05][step];
+            let level = [-4., -1.4, 0., 0., -0.5, -3.8][step] + variation * 1.38;
+            summit(position * span, level, variation * 1.14)
+        };
+        let cliff = |step| {
+            let top = rim(step);
+            let base = top.with_y(-7.) + right * (side * (step as f32 - 2.) * 0.73) + near * 2.;
+            let lip = top - Vec3::Y * (1.1 + noise(index + step)) + near * 0.7;
+            (top, lip, base)
+        };
+        for step in 0..5 {
+            let (top, lip, base) = cliff(step);
+            let (next, edge, foot) = cliff(step + 1);
+            let stone = blend(0x15516b, 0x3c8e90, noise(index * 9 + step));
+            quad(
+                geo,
+                [top, lip, edge, next],
+                blend(0x178464, 0x8fcf5a, noise(step + index * 3)),
+            );
+            geo.tri(lip.into(), base.into(), foot.into(), stone);
+            geo.tri(
+                lip.into(),
+                foot.into(),
+                edge.into(),
+                blend(stone, 0x11516a, 0.28),
+            );
+            geo.tri(
+                (lip + near * 0.04).into(),
+                (edge + near * 0.04).into(),
+                (edge.lerp(foot, 0.24) + near * 0.07).into(),
+                0x11735b,
+            );
+            let foliage = top.lerp(next, 0.5);
+            let green = blend(0x086751, 0x60bd48, noise(index * 4 + step));
+            ring(
+                geo,
+                foliage,
+                right * 2.38,
+                Vec3::Y * (0.7 + noise(index + step)),
+                0.,
+                if (2..14).contains(&index) { 4 } else { 5 },
+                green,
+            );
+        }
+        if matches!(index, 0 | 3 | 6 | 11 | 15) {
+            let width = if index == 15 {
+                2.58
+            } else {
+                4.18 + noise(index + 2) * 0.85
+            };
+            cascade(geo, summit(-0.7, 0.28, 1.8), right, width);
+        }
+        if index == 0 || index == 8 {
+            citadel(geo, summit(8.6, 0.72, -1.23), right);
         }
     }
 }
@@ -1579,13 +2068,11 @@ fn pylons(geo: &mut Geo, stage: usize) {
         let axis = heading(angle);
         let right = axis.cross(Vec3::Y);
         let height = match stage {
-            0 => 7. + 9. * noise(index + 13),
             1 => 19. + noise(index) * 13.,
             _ => 9. + noise(index + 4) * 17.,
         };
         let center = axis * 66. + Vec3::Y * height;
         let [main, rim, glow] = match stage {
-            0 => [0x49395a, 0xb36566, 0xffbf68],
             1 => [0x224774, 0x386c97, 0x75fff6],
             _ => [0x54152e, 0x922336, 0xff8b26],
         };
@@ -1638,18 +2125,6 @@ fn pylons(geo: &mut Geo, stage: usize) {
         } else {
             panel(geo, top(0., 3., 0.), right * 0.44, Vec3::Y * 6., main);
             panel(geo, top(0., 6., 0.), right * 0.94, Vec3::Y * 0.98, glow);
-        }
-        if stage == 0 && index % 6 != 5 {
-            let next = heading(angle + TAU / count as f32) * 66.
-                + Vec3::Y * (7. + 9. * noise((index + 1) % count + 13));
-            let cable = |step: usize| {
-                let along = step as f32 / 6.;
-                center.lerp(next, along) - Vec3::Y * (4. + 21. * along * (1. - along))
-            };
-            for step in 0..6 {
-                let (start, end) = (cable(step), cable(step + 1));
-                panel(geo, (start + end) * 0.5, end - start, Vec3::Y * 0.31, main);
-            }
         }
     }
 }
@@ -1899,7 +2374,9 @@ fn spires(geo: &mut Geo) {
         let axis = heading(index as f32 * TAU / 31. + 0.21);
         let right = axis.cross(Vec3::Y);
         let root = axis * 74. - Vec3::Y * 17.;
-        let exposure = if axis.z < 0. {
+        let exposure = if axis.z < 0. && (-0.53..0.).contains(&axis.x) {
+            0.19
+        } else if axis.z < 0. {
             (axis.x.abs() * 3.2).min(1.)
         } else {
             1.
@@ -1920,9 +2397,9 @@ fn spires(geo: &mut Geo) {
             let (left, right, bottom) = span[0];
             let (west, east, top) = span[1];
             for (start, end, push, tint) in [
-                (0., 0.31, 0., 0x762042),
-                (0.31, 1., 0., 0x401337),
-                (0.26, 0.33, 0.47, 0xff625d),
+                (0., 0.31, 0., 0x721a5c),
+                (0.31, 1., 0., 0x361038),
+                (0.26, 0.33, 0.47, 0xff5892),
             ] {
                 let base = |along| point(left + (right - left) * along, bottom, push);
                 let crown = |along| point(west + (east - west) * along, top, push);
@@ -1947,11 +2424,9 @@ pub fn horizon(stage: usize) -> Geo {
     ridges(&mut geo, stage);
     basin(&mut geo, stage);
     match stage {
-        0 | 1 | 5 => {
+        0 => terminal(&mut geo),
+        1 | 5 => {
             skyline(&mut geo, stage);
-            if stage == 0 {
-                terminal(&mut geo);
-            }
             pylons(&mut geo, stage);
         }
         2 | 4 => orbit(&mut geo, stage),
@@ -1971,8 +2446,8 @@ mod tests {
         for stage in 0..8 {
             for (kind, count, limit) in [
                 ("platform", platform(stage).count(), 340),
-                ("vista", vista(stage).count(), 2300),
-                ("horizon", horizon(stage).count(), 2800),
+                ("vista", vista(stage).count(), 2500),
+                ("horizon", horizon(stage).count(), 3000),
             ] {
                 assert!(
                     (1..=limit).contains(&count),

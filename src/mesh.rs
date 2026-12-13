@@ -1,4 +1,4 @@
-use glam::{EulerRot, Mat3, Vec3};
+use glam::{EulerRot, Mat3, Mat4, Vec3};
 use raylib_sys as rl;
 use std::f32::consts::{PI, TAU};
 
@@ -20,6 +20,17 @@ impl Geo {
 
     pub fn count(&self) -> usize {
         self.vertices.len() / 3
+    }
+
+    pub fn attach(&mut self, other: &Geo, pose: Mat4) {
+        self.vertices.extend(other.vertices.iter().map(|vertex| {
+            let point = pose.transform_point3(Vec3::from_slice(vertex));
+            let normal = pose.transform_vector3(Vec3::from_slice(&vertex[3..]));
+            [
+                point.x, point.y, point.z, normal.x, normal.y, normal.z, vertex[6], vertex[7],
+                vertex[8],
+            ]
+        }));
     }
 
     fn push(&mut self, points: &[Vec3], color: u32) {

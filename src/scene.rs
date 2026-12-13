@@ -1,5 +1,6 @@
 use crate::{
-    game::{EventKind, Game, Phase},
+    arcade, bulkhead,
+    game::{Drone, EventKind, Game, Phase, Power},
     mesh::{rgb, Geo, Mesh},
     models, world,
 };
@@ -13,6 +14,24 @@ pub const NAVY: u32 = 0x0c1324;
 pub const ICE: u32 = 0x43ffe2;
 pub const FIRE: u32 = 0xff4627;
 pub const GOLD: u32 = 0xffcf51;
+pub const MAGENTA: u32 = 0xff50ab;
+
+impl Power {
+    pub fn color(self) -> u32 {
+        match self {
+            Self::Spread => ICE,
+            Self::Rapid => GOLD,
+            Self::Laser => MAGENTA,
+        }
+    }
+    fn model(self) -> usize {
+        match self {
+            Self::Spread => 0,
+            Self::Rapid => 1,
+            Self::Laser => 2,
+        }
+    }
+}
 
 pub fn tint(rgb: u32, alpha: u8) -> rl::Color {
     rl::Color {
@@ -170,6 +189,11 @@ struct Ember {
 #[derive(Default)]
 pub struct Motion {
     sparks: Vec<Ember>,
+    rings: Vec<Shock>,
+    breach: Option<(Vec3, f32)>,
+    pub restored: f32,
+    pub supply: f32,
+    pub leap: f32,
     pub shake: f32,
     pub recoil: f32,
     pub hit: f32,
@@ -180,9 +204,25 @@ pub struct Motion {
     pub checkpoint: f32,
     pub seconds: f32,
 }
+struct Shock {
+    pos: Vec3,
+    age: f32,
+    color: u32,
+}
 impl Motion {
+    pub fn revive(&mut self) {
+        self.restored = 1.6;
+        self.shake = 0.;
+        self.hurt = 0.;
+        self.picked = 0.;
+        self.leap = 0.;
+        self.stopped = 0.;
+    }
     pub fn tick(&mut self, dt: f32) {
         self.seconds += dt;
+        if let Some((position, age)) = self.breach {
+            self.breach = (age < 0.9).then_some((position, age + dt));
+        }
         self.recoil *= (-dt * 21.).exp();
         self.shake *= (-dt * 17.).exp();
         self.landed *= (-dt * 12.).exp();
@@ -192,6 +232,9 @@ impl Motion {
             &mut self.picked,
             &mut self.stopped,
             &mut self.checkpoint,
+            &mut self.restored,
+            &mut self.supply,
+            &mut self.leap,
         ] {
             *timer = (*timer - dt).max(0.);
         }
@@ -201,6 +244,10 @@ impl Motion {
             spark.velocity.y -= 12. * dt;
         }
         self.sparks.retain(|spark| spark.age < spark.duration);
+        self.rings.retain_mut(|ring| {
+            ring.age += dt;
+            ring.age < 0.32
+        });
     }
     pub fn effect(&mut self, event: EventKind, pos: Vec3) {
         use EventKind::*;
@@ -216,8 +263,13 @@ impl Motion {
                 (5, GOLD, 4.)
             }
             Kill => {
-                self.shake = 0.72;
-                self.stopped = 0.038;
+                self.rings.push(Shock {
+                    pos,
+                    age: 0.,
+                    color: GOLD,
+                });
+                self.shake = self.shake.max(0.72);
+                self.stopped = self.stopped.max(0.038);
                 self.hit = 0.22;
                 (24, FIRE, 7.5)
             }
@@ -228,8 +280,35 @@ impl Motion {
                 return;
             }
             Pickup => {
+                self.supply = 0.;
                 self.picked = 1.4;
                 (17, ICE, 4.)
+            }
+            Breach => {
+                self.shake = 1.;
+                self.stopped = 0.085;
+                self.breach = Some((pos, 0.));
+                for sign in [-1., 1.] {
+                    self.rings.push(Shock {
+                        pos: pos + Vec3::X * sign * 2.35,
+                        age: 0.,
+                        color: FIRE,
+                    });
+                }
+                (36, GOLD, 10.)
+            }
+            Drop => {
+                self.supply = 1.4;
+                self.rings.push(Shock {
+                    pos,
+                    age: 0.,
+                    color: ICE,
+                });
+                (20, ICE, 5.5)
+            }
+            Jump => {
+                self.leap = 0.78;
+                return;
             }
             Rise => {
                 self.shake = 1.;
@@ -240,6 +319,7 @@ impl Motion {
                 (50, GOLD, 12.)
             }
             Land => {
+                self.leap = 0.;
                 self.landed = 1.;
                 return;
             }
@@ -270,13 +350,87 @@ impl Motion {
     }
 }
 
+const STRIDES: usize = 16;
+struct Infantry {
+    poses: [Mesh; STRIDES + 2],
+}
+
+impl Infantry {
+    unsafe fn new() -> Self {
+        let suit = arcade::runner();
+        let limbs = [-1., 1.].map(|sign| (sign, arcade::arm(sign), arcade::leg(sign)));
+        let poses = std::array::from_fn(|index| {
+            let mut pose = Geo::new();
+            for step in 0..10 {
+                let edge = |step: usize| {
+                    let (sine, cosine) = (step as f32 * TAU / 10.).sin_cos();
+                    [0.61 * sine, 0.026, 0.4 * cosine]
+                };
+                pose.tri([0., 0.026, 0.], edge(step), edge(step + 1), 0x182336);
+            }
+            let braced = index >= STRIDES;
+            let phase = TAU * index as f32 / STRIDES as f32;
+            let stride = if braced { 0.19 } else { phase.sin() };
+            let bob = if braced { -0.06 } else { -0.055 * stride.abs() };
+            let body =
+                Mat4::from_translation(Vec3::Y * bob) * Mat4::from_rotation_z(stride * 0.042);
+            pose.attach(&suit, body);
+            for (sign, arm, leg) in &limbs {
+                let swing = sign * stride;
+                let raise = if braced {
+                    0.
+                } else {
+                    (phase.cos() * sign).max(0.) * 0.18
+                };
+                let hip = Mat4::from_translation(vec3(sign * 0.165, 0.84 + raise, 0.));
+                let shoulder = Mat4::from_translation(vec3(sign * 0.425, 1.55, 0.02));
+                let bend = if braced {
+                    if index == STRIDES {
+                        -0.49
+                    } else {
+                        -0.78
+                    }
+                } else {
+                    -swing * 0.63
+                };
+                pose.attach(leg, body * hip * Mat4::from_rotation_x(swing * 0.59));
+                pose.attach(arm, body * shoulder * Mat4::from_rotation_x(bend));
+            }
+            Mesh::new(pose)
+        });
+        Self { poses }
+    }
+    unsafe fn draw(&self, lights: &mut Lighting, view: &View, unit: &Drone) {
+        let frame = if unit.charge > 0.34 {
+            STRIDES + usize::from(unit.charge > 0.71)
+        } else {
+            (unit.gait * STRIDES as f32 / TAU).round() as usize % STRIDES
+        };
+        let matrix = view.clip * transform(unit.pos - Vec3::Y * 1.18, unit.heading, 1.);
+        lights.draw(
+            &self.poses[frame],
+            matrix,
+            unit.heading,
+            unit.flash.powi(3) * 0.67,
+            Layer::Scene,
+        );
+    }
+}
+
 pub struct Scene {
     lighting: Lighting,
     place: Locale,
     pilot: Mesh,
+    scarf: Mesh,
     emitter: Mesh,
+    charges: [Mesh; 3],
     drones: [Mesh; 3],
     capsule: Mesh,
+    courier: Mesh,
+    badges: [Mesh; 3],
+    infantry: Infantry,
+    doors: [Mesh; 2],
+    lock: Mesh,
     surface: rl::RenderTexture2D,
     lite: bool,
 }
@@ -322,9 +476,16 @@ impl Scene {
             lighting: Lighting::load(),
             place: Locale::load(0),
             pilot: Mesh::new(models::pilot()),
+            scarf: Mesh::new(models::tails()),
             emitter: Mesh::new(models::emitter()),
+            charges: std::array::from_fn(|index| Mesh::new(models::charge(index))),
             drones: std::array::from_fn(|kind| Mesh::new(models::drone(kind))),
             capsule: Mesh::new(models::capsule()),
+            courier: Mesh::new(arcade::courier()),
+            badges: std::array::from_fn(|index| Mesh::new(arcade::badge(index))),
+            infantry: Infantry::new(),
+            doors: [-1., 1.].map(|side| Mesh::new(bulkhead::door(side))),
+            lock: Mesh::new(bulkhead::lock()),
             surface: rl::LoadRenderTexture(448, 336),
             lite,
         }
@@ -411,6 +572,14 @@ impl Scene {
         rl::rlEnableShader(light.shader.id);
         let place = &self.place;
         light.draw(&place.sky, fixed, 0., 0., Layer::Backdrop);
+        #[cfg(target_os = "emscripten")]
+        {
+            unsafe extern "C" {
+                fn glClear(mask: u32);
+            }
+            const GL_DEPTH_BUFFER_BIT: u32 = 0x0100;
+            glClear(GL_DEPTH_BUFFER_BIT);
+        }
         let travel = if stage == 0 { time * 11. } else { 0. };
         let repeat = (eye.z - travel + 24.).div_euclid(48.) * 48. + travel;
         for step in -1..=1 {
@@ -456,11 +625,21 @@ impl Scene {
                 0.,
                 Layer::Scene,
             );
-            let drone = vec3(0.19 * aspect, 1.81 + (time * 2.).sin() * 0.14, -0.53);
+            let collar = Mat4::from_translation(models::SCARF_KNOT.into());
+            let wind = Mat4::from_rotation_z(0.09 * (time * 5.7).sin() - 0.1)
+                * Mat4::from_rotation_y((time * 3.4).sin() * 0.16);
             light.draw(
-                &self.drones[0],
-                view.clip * transform(drone, time.sin() * 0.26, 0.54),
+                &self.scarf,
+                view.clip * transform(position, yaw, 1.17) * collar * wind,
+                yaw,
                 0.,
+                Layer::Scene,
+            );
+            let badge = vec3(0.24 * aspect, 0.68 + 0.09 * (time * 2.).sin(), 0.9);
+            light.draw(
+                &self.capsule,
+                view.clip * transform(badge, time.sin() * 0.45, 0.37),
+                time.sin() * 0.45,
                 0.,
                 Layer::Scene,
             );
@@ -478,20 +657,66 @@ impl Scene {
                 );
                 light.draw(&place.floor, view.clip * matrix, 0., 0., Layer::Scene);
             }
+            if let Some(boxed) = game.courier.filter(|flight| view.visible(flight.pos, 2.)) {
+                let delta = eye - boxed.pos;
+                let yaw = delta.x.atan2(delta.z);
+                let body = view.clip
+                    * transform(boxed.pos, yaw, 1.)
+                    * Mat4::from_rotation_z((time * 4.).sin() * 0.09);
+                light.draw(&self.courier, body, yaw, 0., Layer::Scene);
+            }
             for pickup in &game.pickups {
                 if view.visible(*pickup, 0.8) {
                     let position = *pickup + Vec3::Y * (0.09 * (time * 4.).sin());
+                    let delta = eye - position;
+                    let yaw = delta.x.atan2(delta.z) + 0.24 * (time * 4.).sin();
+                    let size = (position.distance(eye) * 0.178).clamp(0.26, 0.91);
                     light.draw(
-                        &self.capsule,
-                        view.clip * transform(position, time * 2., 1.),
-                        time * 2.,
+                        &self.badges[game.pickup_power.model()],
+                        view.clip
+                            * transform(position, yaw, size)
+                            * Mat4::from_rotation_z((time * 4.).sin() * 0.09),
+                        yaw,
                         0.,
                         Layer::Scene,
                     );
                 }
             }
+            if let Some((position, age)) = motion.breach {
+                for (index, side) in [-1., 1.].into_iter().enumerate() {
+                    let blow = vec3(side * age * 10., age * (2. - age * 16.), 0.);
+                    let turn = Mat4::from_rotation_z(-side * age * 0.76);
+                    light.draw(
+                        &self.doors[index],
+                        view.clip * Mat4::from_translation(position + blow) * turn,
+                        0.,
+                        (1. - age * 7.).max(0.),
+                        Layer::Scene,
+                    );
+                }
+            }
             for drone in &game.drones {
+                if drone.kind == 4 {
+                    let rise = (1. - drone.age * 2.4).max(0.).powi(2);
+                    let gate = view.clip * Mat4::from_translation(drone.pos - Vec3::Y * rise * 6.5);
+                    for panel in &self.doors {
+                        light.draw(panel, gate, 0., drone.flash * 0.075, Layer::Scene);
+                    }
+                    let spin = Mat4::from_rotation_z(time * 0.88);
+                    light.draw(
+                        &self.lock,
+                        gate * spin,
+                        0.,
+                        drone.flash.powi(3) * 0.7,
+                        Layer::Scene,
+                    );
+                    continue;
+                }
                 if !view.visible(drone.pos, 1.15) {
+                    continue;
+                }
+                if drone.kind == 3 {
+                    self.infantry.draw(light, &view, drone);
                     continue;
                 }
                 let delta = eye - drone.pos;
@@ -580,14 +805,20 @@ impl Scene {
                 rl::rlEnableDepthTest();
                 rl::rlDisableBackfaceCulling();
                 rl::rlEnableShader(light.shader.id);
+                let tumble = if impact {
+                    (motion.leap * PI / 0.78).sin()
+                } else {
+                    0.
+                };
                 let wrist = vec3(
                     0.35 + stride * 0.018,
-                    -0.33 + recoil * 0.026 + stride.abs() * 0.017,
+                    -0.33 + recoil * 0.026 + stride.abs() * 0.017 - tumble * 0.046,
                     -0.24 + recoil * 0.074,
                 );
                 let arm = Mat4::from_translation(wrist)
                     * Mat4::from_rotation_y(0.12)
-                    * Mat4::from_rotation_x(0.062 + recoil * 0.09);
+                    * Mat4::from_rotation_x(0.062 + recoil * 0.09)
+                    * Mat4::from_rotation_z(tumble * 0.42);
                 light.draw(
                     &self.emitter,
                     projection * arm,
@@ -596,6 +827,15 @@ impl Scene {
                     Layer::Near,
                 );
                 let tip = (projection * arm).project_point3(Vec3::NEG_Z);
+                if player.spread > 0. {
+                    light.draw(
+                        &self.charges[player.power.model()],
+                        projection * arm,
+                        0.,
+                        motion.recoil * 0.32,
+                        Layer::Near,
+                    );
+                }
                 let muzzle = (tip.truncate() * vec2(0.5, -0.5) + Vec2::splat(0.5)) * view.size;
                 finish_geometry();
                 impact_effects(&view, game, motion, muzzle);
@@ -681,6 +921,48 @@ unsafe fn field_effects(view: &View, game: &Game, motion: &Motion) {
         view.strip(wave.pos, half, tone, thickness, 255);
         view.strip(wave.pos, half, PAPER, thickness * 0.4, 255);
     }
+    if let Some(courier) = game.courier {
+        let color = courier.power.color();
+        let edge = 1.12 + 0.09 * (motion.seconds * 6.).sin();
+        for sign in [-1., 1.] {
+            let wing = courier.pos + vec3(0.78 * sign, 0., 0.);
+            if let (Some(start), Some(end)) = (
+                view.project(wing + Vec3::Y * edge),
+                view.project(wing + Vec3::Y * (edge + 0.3)),
+            ) {
+                let middle = (start + end) * 0.5;
+                let slope = vec2(sign * 0.5, 0.) * (end - start).length();
+                rl::DrawLineEx(pt(middle + slope), pt(start), scale * 2.5, tint(color, 240));
+            }
+        }
+    }
+    for item in &game.pickups {
+        if let Some(center) = view.project(*item) {
+            let size = view.size.y * (0.8 / eye.distance(*item).max(5.));
+            for spark in 0..6 {
+                let turn = motion.seconds * 2.2 + spark as f32 * TAU / 6.;
+                let delta = Vec2::from_angle(turn) * vec2(1.03, 0.72) * size;
+                let accent = if spark % 2 == 0 {
+                    PAPER
+                } else {
+                    game.pickup_power.color()
+                };
+                let width = scale * (1.2 + 0.8 * (turn * 5.).cos());
+                rl::DrawLineEx(
+                    pt(center + delta - Vec2::Y * width * 2.5),
+                    pt(center + delta + Vec2::Y * width * 2.5),
+                    width,
+                    tint(accent, 224),
+                );
+                rl::DrawLineEx(
+                    pt(center + delta - Vec2::X * width * 2.),
+                    pt(center + delta + Vec2::X * width * 2.),
+                    width,
+                    tint(accent, 224),
+                );
+            }
+        }
+    }
     for drone in &game.drones {
         if drone.charge > 0. {
             if let Some(pos) = view.project(drone.pos) {
@@ -708,18 +990,38 @@ unsafe fn field_effects(view: &View, game: &Game, motion: &Motion) {
 
 unsafe fn impact_effects(view: &View, game: &Game, motion: &Motion, muzzle: Vec2) {
     let scale = view.size.y / 480.;
-    let spread = game.player.spread > 0.;
-    let color = if spread { ICE } else { GOLD };
+    let enhanced = game.player.spread > 0.;
+    let power = game.player.power;
+    let color = if enhanced { power.color() } else { GOLD };
     for beam in &game.tracers {
         if let Some(end) = view.project(beam.end) {
             let fade = (beam.life * 15.).min(1.);
             if beam.start.distance_squared(beam.end) < 0.01 {
                 continue;
             }
-            let start = muzzle.lerp(end, 1. - fade);
-            rl::DrawLineEx(pt(start), pt(end), 5. * scale, tint(color, 154));
-            rl::DrawLineEx(pt(start), pt(end), 2. * scale, tint(0xffffff, 246));
-            dot(end, 4. * scale, color, 255);
+            if enhanced && power == Power::Laser {
+                let thickness = scale * (0.55 + fade * 0.45);
+                rl::DrawLineEx(pt(muzzle), pt(end), thickness * 17., tint(color, 80));
+                rl::DrawLineEx(pt(muzzle), pt(end), thickness * 9., tint(color, 245));
+                rl::DrawLineEx(pt(muzzle), pt(end), thickness * 3., tint(PAPER, 255));
+                dot(end, thickness * 10., color, 164);
+                dot(end, thickness * 6., PAPER, 255);
+            } else {
+                let front = muzzle.lerp(end, 1. - fade * 0.56);
+                let start = muzzle.lerp(end, 1. - fade);
+                let weight = if enhanced && power == Power::Spread {
+                    1.3
+                } else {
+                    1.
+                };
+                let radius = scale * weight * (2.5 + fade * 3.6);
+                rl::DrawLineEx(pt(start), pt(front), radius * 1.3, tint(color, 139));
+                rl::DrawLineEx(pt(start), pt(front), radius * 0.54, tint(PAPER, 226));
+                dot(front, radius * 1.48, color, 118);
+                dot(front, radius, color, 252);
+                dot(front, radius * 0.52, 0xffffff, 255);
+                dot(end, 2.6 * scale, color, 236);
+            }
         }
     }
     if motion.recoil > 0.34 {
@@ -746,6 +1048,57 @@ unsafe fn impact_effects(view: &View, game: &Game, motion: &Motion, muzzle: Vec2
                 tint(spark.color, (strength * 255.) as u8),
             );
         }
+    }
+    for burst in &motion.rings {
+        if let Some(center) = view.project(burst.pos) {
+            let age = burst.age / 0.32;
+            let radius = (view.size.y * 1.36 / game.player.eye().distance(burst.pos).max(4.))
+                .clamp(19. * scale, 85. * scale);
+            let expanding = radius * (1. - (1. - age).powi(3));
+            let strength = 1. - age;
+            if age < 0.54 {
+                let halo = radius * (1. - age * 1.85);
+                dot(center, halo * 0.82, FIRE, 168);
+                dot(center, halo * 0.55, burst.color, 247);
+                dot(center, halo * 0.31, 0xffffff, 255);
+            }
+            rl::DrawRing(
+                pt(center),
+                expanding * 0.89,
+                expanding,
+                0.,
+                360.,
+                16,
+                tint(burst.color, (strength * 240.) as u8),
+            );
+            for shard in 0..7 {
+                let dir = Vec2::from_angle(shard as f32 * TAU / 7. + burst.pos.x);
+                let outer = expanding * (1.24 + (shard % 3) as f32 * 0.13);
+                rl::DrawLineEx(
+                    pt(center + dir * expanding),
+                    pt(center + dir * outer),
+                    scale * strength * 5.,
+                    tint(
+                        if shard % 2 == 0 { FIRE } else { PAPER },
+                        (strength * 253.) as u8,
+                    ),
+                );
+            }
+        }
+    }
+    if motion.restored > 1.05 {
+        let age = (1.6 - motion.restored) / 0.55;
+        let middle = view.size * 0.5;
+        let radius = (0.2 + age * 0.55) * view.size.y;
+        rl::DrawRing(
+            pt(middle),
+            radius - 6. * scale,
+            radius,
+            0.,
+            360.,
+            48,
+            tint(ICE, ((1. - age) * 188.) as u8),
+        );
     }
     if game.phase == Phase::Clear {
         if let Some(center) = game.boss.and_then(|boss| view.project(boss.pos)) {

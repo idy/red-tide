@@ -93,6 +93,24 @@ async function exercise(browser, framed) {
       await page.screenshot({ path: join(process.env.RED_TIDE_SCREENSHOTS, mode + "-" + stage + ".png"), scale: "css" });
     }
   };
+  async function checkDeck() {
+    const png = await page.screenshot({ scale: "css" });
+    const covered = await page.evaluate(async bytes => {
+      const picture = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: "image/png" }));
+      const canvas = new OffscreenCanvas(160, 120);
+      const draw = canvas.getContext("2d");
+      draw.drawImage(picture, 0, 0, 160, 120);
+      picture.close();
+      const strip = draw.getImageData(29, 93, 46, 7).data;
+      let water = 0;
+      for (let offset = 0; offset < strip.length; offset += 4) {
+        const [red, green, blue] = strip.subarray(offset, offset + 3);
+        if (red < 24 && green > 76 && green < 145 && blue > green + 17) water++;
+      }
+      return water / (strip.length / 4);
+    }, Array.from(png));
+    assert(covered < 0.35, "The distant river obscured the train deck at " + page.viewportSize().width);
+  }
   async function screen(width, height) {
     const frame = framed ? await (await page.waitForSelector("iframe")).contentFrame() : page.mainFrame();
     await frame.waitForFunction(expected => {
@@ -172,6 +190,7 @@ async function exercise(browser, framed) {
         await page.setViewportSize(size);
         frame = await screen(size.width, size.height);
         await capture("play-" + size.width);
+        await checkDeck();
       }
     }
     await page.keyboard.press("KeyP");
