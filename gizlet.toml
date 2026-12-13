@@ -34,3 +34,48 @@ entry = "bin/red-tide"
 target = "wasm32-unknown-emscripten"
 tier = "full"
 entry = "index.html"
+
+[[controls]]
+button = "dpad"
+action = "Move, strafe or choose. Left stick also moves."
+actions = { zh-CN = "移动、横移或选择，也可用左摇杆移动" }
+
+[[controls]]
+button = "a"
+action = "Jump, confirm or retry"
+actions = { zh-CN = "跳跃、确认或重试" }
+
+[[controls]]
+button = "b"
+action = "Hold to duck, or go back"
+actions = { zh-CN = "按住蹲下，或返回" }
+
+[[controls]]
+button = "x"
+action = "Toggle auto-run. Watch the selected boss in Stages."
+actions = { zh-CN = "切换自动前进，在选关画面观看首领演示" }
+
+[[controls]]
+button = "y"
+action = "Face a target or the next landing"
+actions = { zh-CN = "转向目标或下个落点" }
+
+[[controls]]
+button = "l"
+action = "L1 turns left. L2 ducks."
+actions = { zh-CN = "L1 左转，L2 下蹲" }
+
+[[controls]]
+button = "r"
+action = "Hold R1 to fire. R2 turns right. Use the right stick to aim."
+actions = { zh-CN = "按住 R1 连射，R2 右转，右摇杆瞄准" }
+
+[[controls]]
+button = "start"
+action = "Pause, resume or confirm"
+actions = { zh-CN = "暂停、继续或确认" }
+
+[[controls]]
+button = "select"
+action = "Switch menu language"
+actions = { zh-CN = "在菜单中切换语言" }

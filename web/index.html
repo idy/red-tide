@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#141c26">
+  <title>Red Tide</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./console.css">
+  <script type="importmap">{"imports":{"gizlet-input":"/sdk/input/1.js"}}</script>
+  <script type="module" src="./player.js"></script>
+</head>
+<body>
+  <main id="deck">
+    <header>
+      <h1 aria-label="Red Tide">
+        <svg viewBox="0 0 205 26" aria-hidden="true" fill="currentColor">
+          <g transform="translate(6 1) skewX(-14)" fill-rule="evenodd">
+            <path fill="#d53924" d="M0 24V0H19L23 4V13L18 17L23 24H14L9 17H7V24ZM7 6V11H16V6Z
+              M26 0H47V6H33V9H45V15H33V18H47V24H26Z
+              M50 0H68L74 6V18L68 24H50ZM57 6V18H64L67 15V9L64 6Z"/>
+            <path d="M83 0H108V7H99V24H91V7H83Z M111 0H119V24H111Z
+              M123 0H141L147 6V18L141 24H123ZM130 6V18H137L140 15V9L137 6Z
+              M150 0H171V6H157V9H169V15H157V18H171V24H150Z"/>
+            <path fill="#d53924" d="M177 0H186L181 24H172Z M190 0H196L191 24H185Z"/>
+          </g>
+        </svg>
+      </h1>
+      <span lang="zh-CN">赤潮突击队</span>
+      <i class="power" aria-hidden="true"></i>
+    </header>
+    <section class="lcd">
+      <canvas id="canvas" width="1024" height="576" aria-label="Red Tide" tabindex="0"></canvas>
+      <div id="boot" role="status"><span>Loading Red Tide…</span><progress max="1"></progress></div>
+    </section>
+    <section class="controls left">
+      <div class="shoulders">
+        <button data-control="l2">L2</button><button data-control="l1">L1</button>
+      </div>
+      <div class="cluster compass">
+        <button data-control="up" aria-label="Up"><i></i></button>
+        <button data-control="left" aria-label="Left"><i></i></button>
+        <button data-control="right" aria-label="Right"><i></i></button>
+        <button data-control="down" aria-label="Down"><i></i></button>
+      </div>
+      <button class="system" data-control="select">Select</button>
+    </section>
+    <section class="controls right">
+      <div class="shoulders">
+        <button data-control="r1">R1</button><button data-control="r2">R2</button>
+      </div>
+      <div class="cluster action">
+        <button data-control="x">X</button><button data-control="y">Y</button>
+        <button data-control="a">A</button><button data-control="b">B</button>
+      </div>
+      <button class="system" data-control="start">Start</button>
+    </section>
+    <button id="legend" aria-pressed="false">
+      <svg width="24" height="18" viewBox="0 0 24 18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="1" y="2" width="22" height="14" rx="2"/>
+        <path d="M4 6H20M4 9H20" stroke-dasharray="2 1.5"/><path d="M7 12H17"/>
+      </svg>
+      <span>Keys</span>
+    </button>
+    <div class="stamp" aria-hidden="true">
+      <svg viewBox="0 0 124 104" fill="none">
+        <circle cx="62" cy="50" r="44" fill="#d53924"/>
+        <path fill="#eee8d9" d="M2 41H51L44 47H2ZM2 52H41L35 56H2ZM14 65H98L119 81H6Z"/>
+        <g fill="#1b2531" stroke="#eee8d9" stroke-width="3" stroke-linejoin="round">
+          <path d="M5 81L49 67L104 66L118 80L50 76L6 87ZM16 97L42 78L91 79L107 97L78 85L46 85Z"/>
+          <path d="M21 69L55 33Q59 28 69 28L111 36L121 64L48 74L24 73Z"/>
+        </g>
+        <path d="M50 44L60 34L77 35L72 44ZM84 36L107 40L109 46L80 44Z" fill="#eee8d9"/>
+        <path d="M35 60L63 54L52 63L30 66ZM73 54L116 50L117 55L66 61Z" fill="#ff4a2d"/>
+        <path d="M37 58L52 48H65L59 52Z" fill="white"/>
+      </svg>
+    </div>
+    <div class="speaker" aria-hidden="true"></div>
+  </main>
+</body>
+</html>

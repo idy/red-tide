@@ -1,0 +1,860 @@
+use crate::{
+    client::{Client, Page},
+    game::Phase,
+    scene::{pt, rect, tint, FIRE, GOLD, ICE, NAVY, PAPER},
+};
+use glam::{vec2, Vec2};
+use raylib_sys as rl;
+use std::{ffi::CString, path::PathBuf};
+
+const STAGES: [(&str, &str); 8] = [
+    ("失控列车", "RUNAWAY TRAIN"),
+    ("沉没都市", "SUNKEN CITY"),
+    ("太空电梯", "ORBITAL LIFT"),
+    ("沙暴矿场", "DUST MINE"),
+    ("重力实验室", "GRAVITY LAB"),
+    ("熔岩铸造厂", "FOUNDRY"),
+    ("云端舰队", "CLOUD FLEET"),
+    ("星球意识", "PLANET MIND"),
+];
+const BOSSES: [(&str, &str); 8] = [
+    ("机械百足", "CENTIPEDE"),
+    ("深海巨械", "LEVIATHAN"),
+    ("环形守卫", "RING WARDEN"),
+    ("钻地巨虫", "BURROWER"),
+    ("重力双子", "GEMINI"),
+    ("熔炉巨人", "KILN TITAN"),
+    ("浮空母舰", "SKY CARRIER"),
+    ("行星之眼", "PLANET EYE"),
+];
+const BRIEF: [(&str, &str); 8] = [
+    (
+        "清掉飞虫，冲到车顶边缘再起跳。",
+        "Clear the swarm. Jump at the edge.",
+    ),
+    (
+        "水位在涨，沿着招牌向上跳！",
+        "Climb the signs before the water rises.",
+    ),
+    (
+        "站稳升降台，从两束警戒光中间穿过。",
+        "Ride the lifts. Slip between red lines.",
+    ),
+    (
+        "换乘矿车前，先向目标一侧靠拢。",
+        "Move to the side before changing carts.",
+    ),
+    (
+        "踩亮金色圆环，展开下一段跑道。",
+        "Step on the gold pad to unfold the path.",
+    ),
+    (
+        "抓住铸模升起的瞬间，跳离熔岩。",
+        "Ride the presses clear of the lava.",
+    ),
+    (
+        "顺风滑翔，落在青色圈里补充散射。",
+        "Ride the wind. Land in rings for spread.",
+    ),
+    (
+        "留心脚下，平台会随心跳收缩。",
+        "Watch the decks shrink with each pulse.",
+    ),
+];
+const RED: u32 = 0xff5733;
+const FAINT: u32 = 0xb8cbd4;
+pub struct Ui {
+    font: rl::Font,
+    display: rl::Font,
+    art: rl::Texture2D,
+    width: f32,
+    height: f32,
+    scale: f32,
+    zh: bool,
+}
+impl Drop for Ui {
+    fn drop(&mut self) {
+        unsafe {
+            rl::UnloadFont(self.font);
+            rl::UnloadFont(self.display);
+            rl::UnloadTexture(self.art)
+        }
+    }
+}
+impl Ui {
+    pub unsafe fn new() -> Self {
+        let path = std::env::var_os("GIZLET_FONT_DIR")
+            .map(|base| PathBuf::from(base).join("GizletSans-Bold.ttf"))
+            .filter(|file| file.is_file())
+            .unwrap_or_else(|| PathBuf::from("assets/fonts/Tide.ttf"));
+        let bytes = CString::new(path.to_string_lossy().as_bytes()).unwrap();
+        let mut codes: Vec<_> = (32..=126).collect();
+        codes.extend(
+            include_str!("ui.rs")
+                .chars()
+                .filter(|value| !value.is_ascii())
+                .map(|value| value as i32),
+        );
+        codes.sort_unstable();
+        codes.dedup();
+        let font = rl::LoadFontEx(bytes.as_ptr(), 44, codes.as_ptr(), codes.len() as i32);
+        assert!(
+            font.texture.id > 0 && font.glyphCount > 100,
+            "Missing UI typeface"
+        );
+        rl::SetTextureFilter(font.texture, 1);
+        let title: Vec<i32> = " ?REDTI赤潮突击队"
+            .chars()
+            .map(|scalar| scalar as i32)
+            .collect();
+        let display = rl::LoadFontEx(bytes.as_ptr(), 146, title.as_ptr(), title.len() as i32);
+        rl::SetTextureFilter(display.texture, 1);
+        let art = rl::LoadTexture(c"assets/intro.png".as_ptr());
+        rl::SetTextureFilter(art, 1);
+        Self {
+            font,
+            display,
+            art,
+            width: 640.,
+            height: 480.,
+            scale: 1.,
+            zh: false,
+        }
+    }
+    fn tr<'a>(&self, zh: &'a str, en: &'a str) -> &'a str {
+        if self.zh {
+            zh
+        } else {
+            en
+        }
+    }
+    fn pair(&self, names: (&'static str, &'static str)) -> &'static str {
+        self.tr(names.0, names.1)
+    }
+    fn panel(&self, left: f32, top: f32, width: f32, height: f32, color: u32, alpha: u8) {
+        let unit = self.scale;
+        unsafe {
+            rl::DrawRectangleRec(
+                rect(left * unit, top * unit, width * unit, height * unit),
+                tint(color, alpha),
+            )
+        }
+    }
+    fn stroke(&self, start: Vec2, end: Vec2, weight: f32, color: u32, alpha: u8) {
+        unsafe {
+            rl::DrawLineEx(
+                pt(start * self.scale),
+                pt(end * self.scale),
+                weight * self.scale,
+                tint(color, alpha),
+            )
+        }
+    }
+    fn slant(&self, at: Vec2, width: f32, height: f32, cut: f32, color: u32, alpha: u8) {
+        let start = (at + Vec2::X * cut) * self.scale;
+        let right = start + Vec2::X * width * self.scale;
+        let bottom = (at + Vec2::Y * height) * self.scale;
+        let end = bottom + Vec2::X * width * self.scale;
+        unsafe {
+            rl::DrawTriangle(pt(start), pt(bottom), pt(right), tint(color, alpha));
+            rl::DrawTriangle(pt(right), pt(bottom), pt(end), tint(color, alpha));
+        }
+    }
+    fn text(&self, text: &str, pos: Vec2, size: f32, max_width: f32, align: f32, color: u32) {
+        let label = CString::new(text).unwrap();
+        unsafe {
+            let font = if size > 84. { self.display } else { self.font };
+            let base = size * self.scale;
+            let width = rl::MeasureTextEx(font, label.as_ptr(), base, 0.).x.max(1.);
+            let fit = (max_width * self.scale / width).min(1.);
+            let start = pos * self.scale + vec2(-width * fit * align, (1. - fit) * base * 0.5);
+            rl::DrawTextEx(
+                font,
+                label.as_ptr(),
+                pt(start.round()),
+                base * fit,
+                0.,
+                tint(color, 255),
+            );
+        }
+    }
+    fn left(&self, text: &str, left: f32, top: f32, size: f32, width: f32, color: u32) {
+        self.text(text, vec2(left, top), size, width, 0., color)
+    }
+    fn center(&self, text: &str, top: f32, size: f32, width: f32, color: u32) {
+        self.text(text, vec2(self.width / 2., top), size, width, 0.5, color)
+    }
+    fn right(&self, text: &str, right: f32, top: f32, size: f32, width: f32, color: u32) {
+        self.text(text, vec2(right, top), size, width, 1., color)
+    }
+    fn footer(&self, help: &str, extra: &str) {
+        let top = self.height - 36.;
+        self.panel(0., top, self.width, 36., NAVY, 244);
+        self.left(help, 21., top + 8., 18., self.width * 0.57, PAPER);
+        self.right(
+            extra,
+            self.width - 21.,
+            top + 8.,
+            17.,
+            self.width * 0.34,
+            ICE,
+        );
+    }
+    fn options(&self, items: &[&str], choice: usize, left: f32, top: f32, width: f32, gap: f32) {
+        for (index, item) in items.iter().enumerate() {
+            let row = top + gap * index as f32;
+            let selected = choice == index;
+            if selected {
+                self.slant(vec2(left - 6., row), width, gap - 4., 9., RED, 255);
+                self.slant(vec2(left + width - 4., row), 6., gap - 4., 9., PAPER, 255);
+            }
+            self.left(
+                &format!("{:02}", index + 1),
+                left + 10.,
+                row + 8.,
+                16.,
+                26.,
+                if selected { NAVY } else { RED },
+            );
+            self.left(item, left + 43., row + 3., 23., width - 61., PAPER);
+        }
+    }
+    fn title(&self, client: &Client) {
+        let height = self.height;
+        let size = (self.width * 0.44).min(305.);
+        let left = (self.width * 0.056).max(22.);
+        let top = (height - 480.) * 0.5;
+        self.slant(vec2(-84., 0.), left + size + 65., height, 71., NAVY, 239);
+        self.slant(vec2(left + size - 15., 0.), 5., height, 71., RED, 255);
+        self.left(
+            "GIZLET   /   ARCADE     01",
+            left,
+            top + 29.,
+            15.,
+            size,
+            ICE,
+        );
+        let logo = if self.zh {
+            ["赤潮", "突击队"]
+        } else {
+            ["RED", "TIDE"]
+        };
+        for (index, word) in logo.iter().enumerate() {
+            let start = top + 42. + index as f32 * 78.;
+            let origin = left + 9. - index as f32 * 9.;
+            let color = if index == 0 { RED } else { PAPER };
+            for adjust in [0., 2.4] {
+                self.left(
+                    word,
+                    origin + adjust,
+                    start,
+                    if self.zh { 92. } else { 94. },
+                    size - 12.,
+                    color,
+                );
+            }
+        }
+        for index in 0..3 {
+            self.slant(
+                vec2(left + size * 0.705 + index as f32 * 13., top + 72.),
+                8.,
+                51.,
+                15.,
+                RED,
+                255,
+            )
+        }
+        let profile = &client.profile;
+        let resume = profile.stage != 0 || profile.checkpoint != 0;
+        let items = [
+            if resume {
+                self.tr("继续作战", "CONTINUE")
+            } else {
+                self.tr("开始作战", "PLAY")
+            },
+            self.tr("选择关卡", "STAGES"),
+            self.tr("操作指南", "FIELD MANUAL"),
+            #[cfg(not(target_os = "emscripten"))]
+            self.tr("退出", "EXIT"),
+        ];
+        self.options(&items, client.cursor, left, top + 235., size - 29., 41.);
+        let current = format!(
+            "STAGE {:02}   /   {}",
+            profile.stage + 1,
+            self.pair(STAGES[profile.stage])
+        );
+        self.left(&current, left, top + 407., 16., size - 26., FAINT);
+        self.slant(
+            vec2(self.width - 185., height - 83.),
+            195.,
+            33.,
+            8.,
+            NAVY,
+            238,
+        );
+        self.right(
+            self.tr("01    /    飞行员  岚", "01    /    ACE  LAN"),
+            self.width - 17.,
+            height - 78.,
+            19.,
+            151.,
+            PAPER,
+        );
+        self.footer(
+            self.tr(
+                "方向键  选择      A  确认",
+                "D-PAD   SELECT      A   CONFIRM",
+            ),
+            self.tr("SELECT   EN", "SELECT   中文"),
+        );
+    }
+    fn map(&self, client: &Client) {
+        let profile = &client.profile;
+        let choice = client.choice;
+        let open = choice <= profile.unlocked;
+        let height = self.height;
+        self.panel(0., 0., self.width, 69., NAVY, 236);
+        self.left(
+            &format!("MISSION   {:02}  /  08", choice + 1),
+            20.,
+            9.,
+            16.,
+            180.,
+            RED,
+        );
+        self.left(
+            self.pair(STAGES[choice]),
+            20.,
+            24.,
+            34.,
+            self.width * 0.6,
+            PAPER,
+        );
+        self.right(
+            self.pair(BOSSES[choice]),
+            self.width - 20.,
+            25.,
+            24.,
+            self.width * 0.35,
+            GOLD,
+        );
+        self.panel(0., height - 139., self.width, 104., NAVY, 236);
+        self.left(
+            self.pair(BRIEF[choice]),
+            20.,
+            height - 126.,
+            20.,
+            self.width - 190.,
+            PAPER,
+        );
+        self.right(
+            &format!("{:06}  PT", profile.records[choice]),
+            self.width - 22.,
+            height - 126.,
+            19.,
+            150.,
+            GOLD,
+        );
+        let width = (self.width - 40.) / 8.;
+        for index in 0..8 {
+            let unlocked = index <= profile.unlocked;
+            let active = index == choice;
+            let left = 20. + index as f32 * width;
+            self.slant(
+                vec2(left, height - 91.),
+                width - 7.,
+                38.,
+                6.,
+                if active { RED } else { 0x314057 },
+                if unlocked || active { 255 } else { 110 },
+            );
+            self.text(
+                &format!("{:02}", index + 1),
+                vec2(left + width * 0.5, height - 86.),
+                24.,
+                width - 14.,
+                0.5,
+                if active || unlocked { PAPER } else { 0x8191a6 },
+            );
+        }
+        self.footer(
+            if open {
+                self.tr(
+                    "左右选择      A  从本关开头出发",
+                    "LEFT / RIGHT    A  PLAY STAGE",
+                )
+            } else {
+                self.tr("先完成前一关", "CLEAR THE PREVIOUS STAGE")
+            },
+            self.tr("X  首领演示    B  返回", "X  BOSS DEMO    B  BACK"),
+        );
+    }
+
+    fn manual(&self) {
+        let left = (self.width - 570.) / 2.;
+        let top = (self.height - 480.) * 0.5;
+        self.panel(0., 0., self.width, self.height, NAVY, 240);
+        self.left(
+            self.tr("飞行员手册", "FIELD MANUAL"),
+            left,
+            top + 28.,
+            36.,
+            480.,
+            PAPER,
+        );
+        let items = [
+            (
+                "D-PAD  /  LS",
+                "前进、后退、左右横移",
+                "Move forward, back and sideways",
+            ),
+            (
+                "RS  /  L1  R2",
+                "环顾四周，或向左和向右转身",
+                "Look around, or turn left and right",
+            ),
+            (
+                "R1",
+                "按住连射，拾取青色胶囊获得散射",
+                "Hold to fire. Cyan capsules add spread",
+            ),
+            (
+                "A",
+                "跳过低波，从边缘起跳落到圆环",
+                "Jump low waves and leap to the ring",
+            ),
+            (
+                "B  /  L2",
+                "按住下蹲，避开高波",
+                "Hold to duck under high pulses",
+            ),
+            (
+                "Y",
+                "对准目标或下一个落点",
+                "Face a target or the next landing",
+            ),
+            (
+                "X",
+                "切换自动前进，跳跃仍由你控制",
+                "Toggle auto-run. Time your jumps",
+            ),
+            (
+                "START",
+                "暂停、重试、设置声音和震动",
+                "Pause, retry, change sound and impact",
+            ),
+        ];
+        for (index, (key, zh, en)) in items.iter().enumerate() {
+            let row = top + 88. + index as f32 * 42.;
+            self.panel(left, row + 34., 568., 1., FAINT, 58);
+            self.left(key, left + 2., row, 19., 145., ICE);
+            self.left(self.tr(zh, en), left + 165., row, 19., 405., PAPER);
+        }
+        self.footer(
+            self.tr("A  /  B   返回", "A  /  B   BACK"),
+            self.tr("SELECT   EN", "SELECT   中文"),
+        );
+    }
+    fn pause(&self, client: &Client) {
+        let left = self.width * 0.5 - 163.;
+        let top = self.height * 0.5 - 188.;
+        self.panel(0., 0., self.width, self.height, NAVY, 145);
+        self.panel(left - 28., top, 382., 376., NAVY, 246);
+        self.panel(left - 28., top, 382., 5., RED, 255);
+        self.left(self.tr("暂停", "PAUSED"), left, top + 16., 40., 170., PAPER);
+        self.right(
+            &format!("STAGE {:02}", client.game.stage + 1),
+            left + 320.,
+            top + 30.,
+            18.,
+            115.,
+            GOLD,
+        );
+        let sound = if client.profile.sound {
+            self.tr("声音    开", "AUDIO      ON")
+        } else {
+            self.tr("声音    关", "AUDIO      OFF")
+        };
+        let impact = if client.profile.impact {
+            self.tr("震动与晃动    开", "IMPACT     ON")
+        } else {
+            self.tr("震动与晃动    关", "IMPACT     OFF")
+        };
+        let items = [
+            self.tr("继续", "RESUME"),
+            self.tr("从检查点重试", "RETRY CHECKPOINT"),
+            self.tr("操作指南", "FIELD MANUAL"),
+            sound,
+            impact,
+            self.tr("回到标题", "RETURN TO TITLE"),
+        ];
+        self.options(&items, client.cursor, left, top + 78., 316., 42.);
+        self.left(
+            self.tr(
+                "B  继续     SELECT  切换语言",
+                "B  RESUME     SELECT  LANGUAGE",
+            ),
+            left,
+            top + 339.,
+            16.,
+            320.,
+            FAINT,
+        );
+    }
+    fn result(&self, client: &Client) {
+        let game = &client.game;
+        let win = game.phase == Phase::Clear;
+        let last = win && game.stage == 7;
+        let top = self.height * 0.5 - 109.;
+        self.panel(0., 0., self.width, self.height, NAVY, 126);
+        self.slant(vec2(-45., top), self.width + 56., 221., 46., NAVY, 236);
+        self.center(
+            &format!(
+                "STAGE  {:02}    /    {}",
+                game.stage + 1,
+                self.pair(STAGES[game.stage])
+            ),
+            top + 20.,
+            21.,
+            460.,
+            if win { ICE } else { RED },
+        );
+        let label = if last {
+            self.tr("赤潮退去", "TIDE BROKEN")
+        } else if win {
+            self.tr("任务完成", "STAGE CLEAR")
+        } else {
+            self.tr("信号中断", "SIGNAL LOST")
+        };
+        self.center(label, top + 51., 56., self.width - 64., PAPER);
+        self.center(
+            &format!(
+                "{:06} PT     /     {} {}     /     {:02}:{:02}",
+                game.score,
+                game.kills,
+                self.tr("击破", "DOWN"),
+                game.time as u32 / 60,
+                game.time as u32 % 60
+            ),
+            top + 127.,
+            23.,
+            520.,
+            GOLD,
+        );
+        let note = if last {
+            self.tr(
+                "岚，收到你的信号了。欢迎回家！",
+                "Signal received, Lan. Welcome home!",
+            )
+        } else if win {
+            self.pair(BRIEF[game.stage + 1])
+        } else {
+            self.tr(
+                "从最近的检查点出发，留意弹幕高度。",
+                "Retry from the checkpoint. Watch pulse height.",
+            )
+        };
+        self.center(note, top + 174., 18., self.width - 42., PAPER);
+        self.footer(
+            if last {
+                self.tr("A   返回标题", "A   TITLE")
+            } else if win {
+                self.tr("A   下一关", "A   NEXT STAGE")
+            } else {
+                self.tr("A   重试", "A   RETRY")
+            },
+            self.tr("B   标题", "B   TITLE"),
+        );
+    }
+    pub unsafe fn render(&mut self, client: &Client) {
+        let width = rl::GetScreenWidth() as f32;
+        let height = rl::GetScreenHeight() as f32;
+        self.scale = (width / 640.).min(height / 480.).max(0.1);
+        self.width = width / self.scale;
+        self.height = height / self.scale;
+        self.zh = client.profile.zh;
+        match client.page {
+            Page::Title => {
+                if client.panel_time < 1.5 && client.cursor == 0 {
+                    let travel = 1.05 - client.panel_time * 0.033;
+                    let fit = (width / self.art.width as f32).min(height / self.art.height as f32)
+                        * travel;
+                    let wide = self.art.width as f32 * fit;
+                    let tall = self.art.height as f32 * fit;
+                    self.panel(0., 0., self.width, self.height, NAVY, 255);
+                    rl::DrawTexturePro(
+                        self.art,
+                        rect(0., 0., self.art.width as f32, self.art.height as f32),
+                        rect((width - wide) * 0.5, (height - tall) * 0.5, wide, tall),
+                        pt(Vec2::ZERO),
+                        0.,
+                        tint(0xffffff, 255),
+                    );
+                    self.panel(
+                        0.,
+                        0.,
+                        self.width,
+                        self.height,
+                        NAVY,
+                        ((client.panel_time - 1.25) * 980.).clamp(0., 255.) as u8,
+                    );
+                } else {
+                    self.title(client)
+                }
+            }
+            Page::Map => self.map(client),
+            Page::Controls => self.manual(),
+            Page::Pause => self.pause(client),
+            Page::Result => self.result(client),
+            Page::Play => self.hud(client),
+            Page::Demo => {
+                self.hud(client);
+                self.slant(vec2(self.width * 0.5 - 96., 11.), 185., 33., 9., GOLD, 254);
+                self.center(
+                    self.tr("首领演示   B 返回", "DEMO    B  BACK"),
+                    17.,
+                    18.,
+                    160.,
+                    NAVY,
+                )
+            }
+        }
+    }
+
+    fn hud(&self, client: &Client) {
+        let game = &client.game;
+        let pilot = &game.player;
+        let motion = &client.motion;
+        let width = self.width;
+        let height = self.height;
+        let middle = vec2(width, height) * 0.5;
+        if motion.hurt > 0. {
+            let alpha = (motion.hurt * 420.) as u8;
+            for sign in [0., 1.] {
+                self.panel(sign * (width - 10.), 0., 10., height, FIRE, alpha);
+                self.panel(0., sign * (height - 10.), width, 10., FIRE, alpha);
+            }
+        }
+        self.slant(vec2(-10., 12.), 216., 36., 11., NAVY, 235);
+        self.left("HP", 13., 18., 20., 30., PAPER);
+        let bars = pilot.hp.clamp(0, 100) as f32 / 10.;
+        for index in 0..10 {
+            let left = 51. + index as f32 * 14.;
+            self.slant(vec2(left, 22.), 11., 16., 4., 0x364057, 255);
+            let fill = (bars - index as f32).clamp(0., 1.);
+            if fill > 0. {
+                self.slant(
+                    vec2(left, 22.),
+                    11. * fill,
+                    16.,
+                    4.,
+                    if bars > 3. { ICE } else { FIRE },
+                    255,
+                )
+            }
+        }
+        self.slant(vec2(width - 186., 12.), 200., 36., 11., NAVY, 235);
+        self.left("SCORE", width - 166., 22., 15., 54., GOLD);
+        self.right(
+            &format!("{:06}", game.score),
+            width - 14.,
+            14.,
+            26.,
+            97.,
+            PAPER,
+        );
+        if game.combo > 1 {
+            self.slant(vec2(width - 130., 49.), 141., 24., 8., NAVY, 229);
+            self.right(
+                &format!("{}  COMBO", game.combo),
+                width - 15.,
+                50.,
+                18.,
+                101.,
+                GOLD,
+            );
+        }
+        let kick = if client.profile.impact {
+            motion.recoil * 4.
+        } else {
+            0.
+        };
+        for direction in [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y] {
+            let inner = middle + direction * (6. + kick);
+            let outer = inner + direction * 8.;
+            self.stroke(inner, outer, 4., NAVY, 224);
+            self.stroke(inner, outer, 2., PAPER, 255);
+            if motion.hit > 0. {
+                let diagonal = direction + direction.perp();
+                self.stroke(
+                    middle + diagonal * 8.,
+                    middle + diagonal * (13. + motion.hit * 28.),
+                    3.,
+                    GOLD,
+                    252,
+                );
+            }
+        }
+        self.panel(middle.x - 1.5, middle.y - 1.5, 3., 3., PAPER, 240);
+        let bottom = height - 58.;
+        self.slant(vec2(-16., bottom), 267., 44., 12., NAVY, 236);
+        if let Some(boss) = game.boss {
+            self.left(
+                self.pair(BOSSES[game.stage]),
+                15.,
+                bottom + 2.,
+                20.,
+                165.,
+                PAPER,
+            );
+            self.right("BOSS", 234., bottom + 4., 17., 57., RED);
+            self.panel(14., bottom + 28., 218., 8., 0x343f55, 255);
+            self.panel(
+                14.,
+                bottom + 28.,
+                218. * (boss.hp as f32 / boss.max_hp as f32).clamp(0., 1.),
+                8.,
+                FIRE,
+                255,
+            );
+        } else {
+            self.left(
+                &format!("{:02}    {}", game.stage + 1, self.pair(STAGES[game.stage])),
+                14.,
+                bottom + 2.,
+                20.,
+                214.,
+                PAPER,
+            );
+            self.panel(14., bottom + 28., 218., 6., 0x343f55, 255);
+            self.panel(
+                14.,
+                bottom + 28.,
+                218. * game.progress.max(0.012),
+                6.,
+                ICE,
+                255,
+            );
+            for index in 1..4 {
+                self.panel(14. + index as f32 * 54.5, bottom + 26., 3., 10., PAPER, 254)
+            }
+        }
+        self.slant(vec2(width - 144., height - 48.), 156., 34., 9., NAVY, 238);
+        if pilot.spread > 0. {
+            self.right(
+                &format!("{}  {:.1}", self.tr("散射", "SPREAD"), pilot.spread),
+                width - 12.,
+                height - 42.,
+                19.,
+                119.,
+                ICE,
+            );
+        } else {
+            self.right(
+                self.tr("R1   连射", "R1   FIRE"),
+                width - 16.,
+                height - 43.,
+                20.,
+                112.,
+                PAPER,
+            );
+        }
+        if client.auto_run {
+            self.left("AUTO", 16., 54., 16., 85., GOLD)
+        }
+        let wave = game
+            .waves
+            .iter()
+            .filter(|wave| wave.eta > 0.)
+            .min_by(|first, second| first.eta.total_cmp(&second.eta));
+        if let Some(wave) = wave {
+            let urgent = wave.eta < 0.62;
+            self.slant(
+                vec2(middle.x - 93., 69.),
+                181.,
+                33.,
+                9.,
+                if urgent { GOLD } else { NAVY },
+                240,
+            );
+            self.center(
+                if wave.high {
+                    self.tr("B   蹲下", "B   DUCK")
+                } else {
+                    self.tr("A   跳跃", "A   JUMP")
+                },
+                72.,
+                23.,
+                164.,
+                if urgent { NAVY } else { PAPER },
+            );
+        } else if game.phase == Phase::Rise {
+            self.center_badge(self.pair(BOSSES[game.stage]), GOLD);
+        } else if let Some(danger) = game.stripes.iter().find(|stripe| {
+            let delta = stripe.center - pilot.pos;
+            stripe.eta > 0.
+                && delta.x.abs() < stripe.width * 0.5
+                && delta.z.abs() < stripe.depth * 0.5
+        }) {
+            let prompt = if danger.depth < danger.width {
+                self.tr("前后避让", "STEP BACK OR FORWARD")
+            } else {
+                self.tr("横移避开红线", "STRAFE OUT")
+            };
+            self.center_badge(prompt, GOLD);
+        } else if motion.checkpoint > 0. {
+            self.center_badge(self.tr("检查点已保存", "CHECKPOINT SAVED"), ICE);
+        } else if motion.picked > 0. {
+            self.center_badge(
+                if game.plate || game.stage == 4 && pilot.spread <= 0. {
+                    self.tr("重力已翻转", "GRAVITY SHIFT")
+                } else {
+                    self.tr("散射强化", "SPREAD ONLINE")
+                },
+                ICE,
+            );
+        } else if game.phase == Phase::Run && !game.locked && pilot.grounded {
+            self.center_badge(self.tr("前进 + A   跳向圆环", "FORWARD + A    LEAP"), ICE);
+        } else if game.plate {
+            self.center_badge(self.tr("踩亮金色圆环", "FIND THE GOLD PAD"), GOLD);
+        } else if game.time < 3.5 && game.deck == 0 {
+            self.center_badge(
+                self.tr("Y  索敌     R1  连射", "Y  TARGET     R1  FIRE"),
+                PAPER,
+            );
+        }
+        if game.phase == Phase::Run && game.time < 4.5 && game.deck == 0 {
+            let row = height - 98.;
+            self.slant(vec2(-10., row), 368., 29., 10., NAVY, 218);
+            self.left(self.tr("岚", "LAN"), 12., row + 4., 16., 39., GOLD);
+            self.left(
+                self.pair(BRIEF[game.stage]),
+                56.,
+                row + 4.,
+                17.,
+                290.,
+                PAPER,
+            );
+        }
+        let delta = if let Some(boss) = game.boss {
+            boss.pos - pilot.pos
+        } else if game.locked && !game.drones.is_empty() {
+            game.drones[0].pos - pilot.pos
+        } else {
+            game.goal - pilot.pos
+        };
+        let relative = delta.x.atan2(-delta.z) - pilot.yaw;
+        if relative.cos() < 0.66 && delta.length() > 1. {
+            let sign = if relative.sin() > 0. { 1. } else { -1. };
+            let end = middle + Vec2::X * (width * 0.5 - 15.) * sign;
+            for side in [-1., 1.] {
+                self.stroke(end, end + vec2(-15. * sign, side * 13.), 6., GOLD, 255);
+            }
+            self.text("Y", end - vec2(sign * 28., 11.), 21., 30., 0.5, PAPER);
+        }
+    }
+    fn center_badge(&self, text: &str, color: u32) {
+        self.slant(vec2(self.width * 0.5 - 112., 64.), 216., 32., 8., NAVY, 221);
+        self.center(text, 68., 20., 204., color);
+    }
+}
